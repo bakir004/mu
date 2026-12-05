@@ -1,0 +1,195 @@
+\clearpage
+\subsection{Stablo odlučivanja}\label{sec:stablo-odlucivanja}
+\textbf{Odgovorni član.} \ClanJedan.
+
+Cilj stabla je prepoznati prevarne transakcije (klasa 1). Stablo rekurzivno
+bira atribut i prag koji daju najveće ponderisano smanjenje nečistoće
+potomaka. Razmatramo Gini nečistoću $1-\sum_k p_k^2$ i entropiju
+$-\sum_k p_k\log_2 p_k$, gdje je $p_k$ udio klase $k$ u čvoru. U listu
+procjenjujemo vjerovatnoću prevare udjelom klase 1. Odluku daje većinska
+klasa lista, uz izbor klase 0 pri izjednačenju.
+
+\subsubsection*{Ponovna provjera podataka i priprema za stablo}
+Koristimo deset numeričkih i pet kategoričkih ulaza iz odjeljka~\ref{sec:priprema}.
+Na oba razvojna dijela provjeravamo nedostajuće vrijednosti, raspodjelu klasa,
+medijan i 95. percentil iznosa, noćne transakcije i najčešću kategoriju
+kupovine po klasi. Oba razvojna dijela imaju nula nedostajućih vrijednosti.
+Na nebalansiranom dijelu medijan iznosa je 455,12 USD za prevare i 47,80 USD
+za legitimne kupovine. Od 22 do 04 sata bilježimo 88,52\,\% prevara i
+22,25\,\% legitimnih kupovina. Balansirani dio daje isti smjer razlika
+(390,85 naspram 48,01 USD i 84,53\,\% naspram 21,68\,\%). Iznos i sat
+su korisni kandidati za grananje. Zadržavamo valjane ekstreme i ciklične vremenske ulaze.
+\texttt{trans\_num} koristimo isključivo za kontrolu podjele.
+
+Stablo koristi poredak vrijednosti, koji standardizacija čuva. Skaliranje
+zadržavamo radi dosljednosti sa zajedničkom pripremom. One-hot daje zasebna
+binarna pravila za nominalne atribute.
+U svakom uklapanju \texttt{Pipeline} prilagođava imputaciju (medijan ili mod),
+standardizaciju i kodiranje samo na trening dijelu. Kategorije ispod 20
+pojavljivanja grupišemo za trgovca i zanimanje. Ulaz uzimamo prije kodiranja
+kako bi se izbjegla upotreba frekvencija ili skala iz testa i validacije.
+
+\subsubsection*{Trening, validacija i test}
+Iz \path{fraud_15k.csv} stratifikovano izdvajamo 30\,\% transakcija kao
+jedini test za oba stabla. Preostalih 70\,\% služi za razvoj nebalansiranog
+modela. Za razvoj balansiranog modela iz \path{fraud_balanced.csv} uklanjamo
+sve identifikatore iz testnog skupa. Zadržavamo preostale legitimne transakcije
+i nasumično odabiremo jednak broj prevara bez vraćanja. Time oba razvojna
+skupa imaju nula transakcija zajedničkih s testom, a balansirani razvojni
+skup zadržava omjer 1:1. Za podjelu, uzorkovanje i stabla koristimo
+\texttt{random\_state=42}.
+
+\begin{table}[H]\centering\small
+\caption{Raspodjela klasa u dva razvojna skupa i zajedničkom testu}\label{tab:stablo-podjela}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Skup & Legitimne & Prevare & Ukupno & Prevare (\%) \\ \midrule
+Nebalansirani razvojni skup & 10\,439 & 61 & 10\,500 & 0,58 \\
+Balansirani razvojni skup & 5\,263 & 5\,263 & 10\,526 & 50,00 \\
+Zajednički test & 4\,474 & 26 & 4\,500 & 0,58 \\
+\bottomrule\end{tabular}\end{table}
+
+Razvojni skup dijelimo na stratifikovane foldove. Svaki fold se jednom
+koristi za validaciju, a preostali za trening. Kod pretrage s pet foldova
+jedan trening koristi približno četiri petine razvojnog skupa.
+Optimalnu konfiguraciju ponovo treniramo na cijelom razvojnom skupu.
+Zajednički test koristimo pri završnoj procjeni oba stabla.
+\referencaKod{2.2-A Podaci, priprema i podjela}
+
+\subsubsection*{Početno stablo i podešavanje}
+Početno stablo koristi Gini kriterij i maksimalnu dubinu 5.
+Izvodimo stratifikovanu unakrsnu validaciju s deset foldova i prikazujemo
+raspodjelu klasa, rezultat svakog folda, srednju vrijednost i standardnu devijaciju.
+Tačnost posmatramo uz metrike klase 1, jer legitimna klasa može dominirati
+ukupnim rezultatom. U nebalansiranom skupu validacijski fold ima šest ili
+sedam prevara. U jednom foldu model je propustio svih šest.
+
+\begin{table}[H]\centering\small
+\caption{Početno stablo u deset stratifikovanih foldova (prosjek $\pm$ standardna devijacija)}\label{tab:stablo-cv}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}\toprule
+Skup & Tačnost & F1 & Osjetljivost & AP \\ \midrule
+Nebalansirani & $0{,}9966 \pm 0{,}0017$ & $0{,}6517 \pm 0{,}2483$ & $0{,}6381 \pm 0{,}2676$ & $0{,}5638 \pm 0{,}2485$ \\
+Balansirani & $0{,}9503 \pm 0{,}0049$ & $0{,}9505 \pm 0{,}0049$ & $0{,}9538 \pm 0{,}0064$ & $0{,}9724 \pm 0{,}0055$ \\
+\bottomrule\end{tabularx}\end{table}
+\referencaKod{2.2-B Početni model i stratifikovana unakrsna validacija}
+
+U \texttt{GridSearchCV} prvo izolovano mijenjamo dubinu od 1 do 29, a zatim
+ocjenjujemo 72 kombinacije četiri parametra. Najbolju konfiguraciju biramo
+po srednjoj validacijskoj F1-mjeri klase 1 na pet foldova. F1 je harmonijska
+sredina preciznosti i osjetljivosti. Parametri ograničavaju koliko duboko
+stablo može rasti te koliko redova mora imati čvor prije grananja i svaki
+nastali list. Grafikon prikazuje uticaj dubine na F1 i tačnost. Rast F1 na
+treningu uz slabije rezultate na validaciji znak je prekomjernog
+prilagođavanja trening podacima (\emph{overfitting}). Obrazac je izraženiji
+kod nebalansiranog skupa. U pretrazi uz fiksni Gini kriterij najveća
+validacijska F1 je pri dubini 6 na nebalansiranom i 10 na balansiranom razvojnom skupu.
+Pri dubini 29 iznosi 0,660 i 0,967. Najbolje konfiguracije iz zajedničke
+pretrage parametara prikazane su u tabeli~\ref{tab:stablo-postavke}.
+
+\begin{table}[H]\centering\small
+\caption{Pretražene vrijednosti hiperparametara}\label{tab:stablo-mreza}
+\begin{tabularx}{\linewidth}{@{}p{.34\linewidth}Y@{}}\toprule
+Parametar & Pretražene vrijednosti \\ \midrule
+\texttt{criterion} & Gini, entropija \\
+\texttt{max\_depth} & 3, 5, 8, 12, 16, bez ograničenja \\
+\texttt{min\_samples\_leaf} & 1, 5, 20 \\
+\texttt{min\_samples\_split} & 2, 20 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Odabrane postavke i F1 kroz pet foldova}\label{tab:stablo-postavke}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Ylrrrrr@{}}\toprule
+Skup & Kriterij & Dubina & List min. & Čvor min. & Listovi & Validacijska F1 \\ \midrule
+Nebalansirani & Gini & 5 & 1 & 2 & 21 & $0{,}7118 \pm 0{,}0469$ \\
+Balansirani & Gini & 12 & 1 & 2 & 157 & $0{,}9694 \pm 0{,}0042$ \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{slike/stablo_dubina.png}
+\caption{Uticaj dubine stabla. Obojeni pojas označava jednu standardnu devijaciju validacijske F1-mjere.}\label{fig:stablo-dubina}
+\end{figure}
+\referencaKod{2.2-C Podešavanje hiperparametara}
+
+\subsubsection*{Evaluacija i uticaj balansiranja}
+Za izbor trening verzije prioritet je osjetljivost na zajedničkom testu. Uz
+nju razmatramo preciznost, F1, AP i broj lažno pozitivnih predikcija (FP).
+U konfuzijskoj matrici redovi označavaju stvarnu klasu, a kolone
+predikciju. FP su legitimne transakcije označene kao prevara, a FN su
+prevare označene kao legitimne. Za prevaru računamo osjetljivost
+(\emph{recall}) $TP/(TP+FN)$, specifičnost $TN/(TN+FP)$ i preciznost
+(\emph{precision}) $TP/(TP+FP)$. Balansirana tačnost je prosjek
+osjetljivosti i specifičnosti. Cohenova kappa koriguje slaganje za očekivano
+slučajno slaganje, a MCC koristi sva četiri polja matrice. Hammingov gubitak
+jednak je stopi greške. Za log-gubitak, ROC-AUC i prosječnu preciznost (AP)
+koristimo procijenjene vjerovatnoće, a hinge gubitak računamo iz skora $2p(1)-1$.
+U bilježnici su i klasifikacijski izvještaji s mjerama po klasi te makro i
+ponderisanim prosjekom.
+
+\begin{table}[H]\centering\small
+\caption{Konfuzijske matrice i testne metrike. Osjetljivost, preciznost i F1 odnose se na prevaru.}\label{tab:stablo-rezultati}
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}\toprule
+Trening i stablo & TN & FP & FN & TP & Tač. (\%) & Spec. (\%) & Osj. (\%) & Prec. (\%) & F1 \\ \midrule
+Uvijek legitimna & 4\,474 & 0 & 26 & 0 & 99,42 & 100,00 & 0,00 & 0,00 & 0,000 \\
+Nebal., početno & 4\,466 & 8 & 15 & 11 & 99,49 & 99,82 & 42,31 & 57,89 & 0,489 \\
+Nebal., podešeno & 4\,466 & 8 & 15 & 11 & 99,49 & 99,82 & 42,31 & 57,89 & 0,489 \\
+Bal., početno & 4\,223 & 251 & 3 & 23 & 94,36 & 94,39 & 88,46 & 8,39 & 0,153 \\
+Bal., podešeno & 4\,279 & 195 & 1 & 25 & 95,64 & 95,64 & 96,15 & 11,36 & 0,203 \\
+\bottomrule\end{tabular}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Dodatne testne metrike i gubici}\label{tab:stablo-gubici}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}\toprule
+Trening i stablo & Kappa & MCC & ROC-AUC & AP & Hamming & Log & Hinge \\ \midrule
+Uvijek legitimna & 0,000 & 0,000 & 0,500 & 0,006 & 0,006 & 0,208 & 0,012 \\
+Nebal., početno & 0,486 & 0,492 & 0,584 & 0,218 & 0,005 & 0,134 & 0,013 \\
+Nebal., podešeno & 0,486 & 0,492 & 0,584 & 0,218 & 0,005 & 0,134 & 0,013 \\
+Bal., početno & 0,144 & 0,263 & 0,953 & 0,252 & 0,056 & 0,170 & 0,176 \\
+Bal., podešeno & 0,195 & 0,323 & 0,972 & 0,135 & 0,044 & 0,716 & 0,083 \\
+\bottomrule\end{tabular}\end{table}
+
+Na zajedničkom testu referenca koja uvijek predviđa klasu 0 postiže 99,42\,\%
+tačnosti i propušta svih 26 prevara. Nebalansirano stablo postiže 99,49\,\%
+tačnosti uz 15 propuštenih prevara. Podešeno balansirano stablo propušta jednu
+prevaru i postiže 95,90\,\% balansirane tačnosti, prema 71,06\,\% na
+nebalansiranom treningu. ROC-AUC iznosi 0,972 prema 0,584, a AP 0,135 prema 0,218.
+Na balansiranom treningu podešavanje mijenja broj pronađenih prevara s 23 na 25,
+broj FP s 251 na 195 i log-gubitak s 0,170 na 0,716.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{slike/stablo_matrice.png}
+\caption{Konfuzijske matrice podešenih stabala na zajedničkom testu. Procenti se računaju unutar stvarne klase.}\label{fig:stablo-matrice}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{slike/stablo_roc_pr.png}
+\caption{ROC i precision--recall krive na zajedničkom nebalansiranom testu.}\label{fig:stablo-roc-pr}
+\end{figure}
+
+Balansirani razvojni skup sadrži 5\,263 stvarnih prevara, a nebalansirani
+61. Razlika između stabala obuhvata drugačiji omjer klasa i različit broj
+primjera prevare u treningu.
+\referencaKod{2.2-D Evaluacija, gubici i uticaj balansiranja}
+
+\subsubsection*{Pravila grananja i izbor}
+Vizuelni prikaz prva tri nivoa i tekstualni ispis koriste stvarna imena kolona
+nakon kodiranja. Cijela pravila dostupna su u bilježnici. Numeričke pragove
+tumačimo na standardizovanoj skali. Oba stabla prvo granaju po iznosu. Prag kod balansiranog stabla
+odgovara približno 233,62 USD, a kod nebalansiranog 681,01 USD.
+Pri pretvorbi koristimo skalu i sredinu treninga te inverz od \texttt{log1p}.
+Važnost ulaza računamo relativnim smanjenjem nečistoće i sabiramo
+one-hot doprinose po izvornom atributu.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{slike/stablo_pravila.png}
+\caption{Prva tri nivoa podešenog stabla na balansiranom treningu.}\label{fig:stablo-pravila}
+\end{figure}
+
+\textbf{Izbor.} Biramo podešeno stablo na balansiranom treningu uz prioritet
+osjetljivosti. Na zajedničkom testu balansirano stablo pronalazi 25 od 26
+prevara (96,15\,\%), a nebalansirano 11 od 26 (42,31\,\%). Broj lažno
+pozitivnih predikcija je 195 prema 8, preciznost 11,36\,\% prema 57,89\,\%, a F1
+0,203 prema 0,489. Na ovom testu jedna prevara mijenja osjetljivost za
+3,85 procentnih poena.
+\referencaKod{2.2-E Pravila i izbor stabla}
