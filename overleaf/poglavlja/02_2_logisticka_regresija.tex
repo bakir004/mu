@@ -1,0 +1,260 @@
+\clearpage
+\subsection{Logistička regresija}\label{sec:logisticka-regresija}
+\textbf{Odgovorni član.} \ClanDva.
+
+Logistička regresija računa vjerovatnoću prevare iz linearne kombinacije ulaza,
+$p=1/(1+e^{-(\beta_0+\sum_j\beta_jx_j)})$. Model gradimo nad oba pripremljena
+skupa iz odjeljka~\ref{sec:priprema}, balansiranim i nebalansiranim, i rezultate
+poredimo. Ulazi su očišćene i transformisane veličine sačuvane prije kodiranja:
+\texttt{log1p} iznosa i populacije, starost, udaljenost i ciklični zapis sata
+i dana. Grupisanje rijetkih kategorija, one-hot kodiranje i standardizacija
+čine prvi korak \texttt{Pipeline} objekta i prilagođavaju se isključivo trening
+dijelu, odnosno trening preklopu pri unakrsnoj validaciji.
+
+\subsubsection*{Podjela skupa podataka}
+Svaki skup dijelimo stratifikovano u omjeru 60\,:\,20\,:\,20 (seed 42).
+Trening dio služi za učenje i za unakrsnu validaciju pri izboru hiperparametara,
+validacijski za izbor praga odluke, a testni dio koristimo samo jednom, za
+konačnu procjenu. Osnovni model i strategije balansiranja dodatno procjenjujemo
+stratifikovanom 5-strukom unakrsnom validacijom na razvojnom dijelu
+(trening\,+\,validacija, 80\,\%).
+
+\begin{table}[H]\centering\small
+\caption{Podjela skupova za logističku regresiju}\label{tab:lr-podjela}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}\toprule
+Skup i dio & Redovi & Legitimne & Prevare & Udio prevara (\%) \\ \midrule
+Balansirani -- trening & 9\,006 & 4\,503 & 4\,503 & 50,00 \\
+Balansirani -- validacija & 3\,003 & 1\,501 & 1\,502 & 50,02 \\
+Balansirani -- test & 3\,003 & 1\,502 & 1\,501 & 49,98 \\ \midrule
+Nebalansirani -- trening & 9\,000 & 8\,947 & 53 & 0,59 \\
+Nebalansirani -- validacija & 3\,000 & 2\,983 & 17 & 0,57 \\
+Nebalansirani -- test & 3\,000 & 2\,983 & 17 & 0,57 \\
+\bottomrule\end{tabularx}\end{table}
+
+Svih 87 prevara nebalansiranog skupa nalazi se i u balansiranom skupu. Zato
+model naučen na jednom skupu ne testiramo na drugom, jer bi testne prevare
+bile viđene u treningu. Poređenje se zasniva na zasebnim podjelama oba skupa.
+\referencaKod{2.2-A Podjela na trening, validacijski i testni skup}
+
+\subsubsection*{Dodatna analiza i priprema za logističku regresiju}
+Priprema iz odjeljka~\ref{sec:priprema} namijenjena je većini metoda.
+Za logističku regresiju na trening dijelu dodatno provjeravamo tri stvari.
+
+\textbf{Korelacije.} Jako korelirane varijable nose istu informaciju i čine
+koeficijente nestabilnim, pa se uklanjaju prije modeliranja. Koordinate trgovca
+($r\approx0{,}99$ s koordinatama korisnika) uklonjene su već u pripremi, a
+najveća preostala apsolutna korelacija iznosi oko 0,31 (\texttt{lat} i
+\texttt{city\_pop\_log1p}), pa dodatno uklanjanje nije potrebno. Spol kodiramo
+jednom kolonom (\texttt{drop='if\_binary'}), jer bi dvije komplementarne kolone
+bile savršeno kolinearne s odsječkom.
+
+\textbf{Broj kolona.} Kodiranje prilagođeno samo treningu daje 398 kolona
+za balansirani i 332 za nebalansirani skup, dok nebalansirani trening ima samo
+53 prevare. Bez kazne bi model zapamtio rijetke trgovce i zanimanja
+(overfitting), pa je regularizacija (parametar $C$, Ridge ili Lasso kazna)
+obavezan dio modela.
+
+\textbf{Odnos iznosa i klase.} Udio prevara po decilima iznosa ne raste
+ravnomjerno (slika~\ref{fig:lr-iznos}). U balansiranom skupu prevare čine oko
+polovine transakcija od 7 do 32 USD, gotovo ih nema između 32 i 198 USD, a iznad
+oko 200 USD čine 90--100\,\% transakcija. U nebalansiranom skupu prevare su skoro
+sve u najvišem decilu. Jedan koeficijent za \texttt{amt\_log1p} opisuje samo jedan
+smjer promjene. Zato kao pripremu specifičnu za ovaj algoritam uvodimo mogućnost
+\textbf{diskretizacije} iznosa: \texttt{KBinsDiscretizer} dijeli iznos na 10
+kvantilnih intervala određenih na treningu, a intervali se kodiraju one-hot,
+uz prvi interval kao referentni. Svaki interval tada dobija vlastiti koeficijent.
+O upotrebi diskretizacije odlučuje unakrsna validacija.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.27\textheight,keepaspectratio]{slike/lr_iznos_decili.png}
+\caption{Udio prevara po decilima iznosa u trening dijelu oba skupa.}\label{fig:lr-iznos}
+\end{figure}
+\referencaKod{2.2-B Dodatna analiza podataka za logističku regresiju}
+
+\subsubsection*{Osnovni model, metrike i unakrsna validacija}
+Osnovni model koristi podrazumijevane postavke: $C=1$, Ridge (L2) kaznu i prag
+0,5. Iz konfuzijske matrice računamo tačnost, osjetljivost (udio otkrivenih
+prevara), specifičnost, preciznost, F1 i kappa statistiku, a dodajemo i ROC AUC.
+Kod nebalansiranih podataka sama tačnost je varljiva, pa su osjetljivost,
+preciznost, F1, kappa i ROC AUC informativniji.
+
+\begin{table}[H]\centering\small
+\caption{Osnovni model: 5-struka unakrsna validacija (sredina $\pm$ std. dev.)}\label{tab:lr-osnovni}
+\begin{tabularx}{\linewidth}{@{}lYcc@{}}\toprule
+Metrika & Opis & Balansirani & Nebalansirani \\ \midrule
+Tačnost & udio svih tačno klasifikovanih transakcija & 0,813 $\pm$ 0,003 & 0,995 $\pm$ 0,001 \\
+Osjetljivost & udio stvarnih prevara koje model otkrije, $TP/(TP+FN)$ & 0,805 $\pm$ 0,009 & 0,143 $\pm$ 0,113 \\
+Specifičnost & udio legitimnih transakcija prepoznatih kao legitimne, $TN/(TN+FP)$ & 0,821 $\pm$ 0,007 & 1,000 $\pm$ 0,001 \\
+Preciznost & udio stvarnih prevara među transakcijama označenim kao prevara, $TP/(TP+FP)$ & 0,818 $\pm$ 0,005 & 0,580 $\pm$ 0,427 \\
+F1 & harmonijska sredina preciznosti i osjetljivosti & 0,812 $\pm$ 0,004 & 0,227 $\pm$ 0,177 \\
+Kappa & slaganje s klasama korigovano za slučajno slaganje & 0,626 $\pm$ 0,007 & 0,225 $\pm$ 0,177 \\
+ROC AUC & sposobnost razdvajanja klasa preko svih pragova & 0,907 $\pm$ 0,002 & 0,910 $\pm$ 0,055 \\
+\bottomrule\end{tabularx}\end{table}
+
+Na balansiranom skupu osnovni model ima ujednačene metrike i malu varijabilnost
+preklopa. Na nebalansiranom skupu tačnost od 0,995 gotovo je jednaka tačnosti
+trivijalnog modela koji sve transakcije proglasi legitimnim (0,994), što je
+paradoks tačnosti. Model pri pragu 0,5 otkriva tek oko 14\,\% prevara, a F1 i
+kappa imaju veliku varijabilnost. ROC AUC je na oba skupa sličan: model poreda
+transakcije slično, ali uz rijetku klasu i prag 0,5 propušta većinu prevara.
+\referencaKod{2.2-C Osnovni model i metrike}
+
+\subsubsection*{Uticaj nebalansiranosti i undersampling}
+Nebalansirani skup ima 0,58\,\% prevara, pa vjerovatnoće prevara rijetko prelaze
+0,5. Kao metodu za nebalansiranost koristimo slučajni undersampling: iz izvornog
+skupa od 1\,296\,675 transakcija zadržane su sve 7\,506 prevare i nasumično
+7\,506 legitimnih transakcija (seed 42). Tako nastaje balansirani skup od
+15\,012 redova u omjeru 1:1, naspram omjera oko 1:171 u nebalansiranom skupu.
+Uticaj nebalansiranosti procjenjujemo poređenjem osnovnog modela na oba skupa,
+uz istu pripremu i istu 5-struku unakrsnu validaciju
+(tabela~\ref{tab:lr-osnovni} i slika~\ref{fig:lr-nebalansiranost}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=.9\linewidth,height=.28\textheight,keepaspectratio]{slike/lr_nebalansiranost.png}
+\caption{Osnovni model na nebalansiranom i undersamplovanom skupu (sredina i std.\ dev.\ 5-struke CV).}\label{fig:lr-nebalansiranost}
+\end{figure}
+
+Na nebalansiranom skupu tačnost i specifičnost su gotovo savršene, ali model
+otkriva tek svaku sedmu prevaru (osjetljivost oko 0,14). Nakon undersamplinga
+osjetljivost raste na oko 0,81, F1 sa 0,23 na 0,81, a kappa sa 0,23 na 0,63,
+uz mnogo manju varijabilnost preklopa. Undersampling daje modelu dovoljno primjera
+prevara za učenje (4\,503 naspram 53 u treningu) i pomjera granicu odluke prema
+manjinskoj klasi.
+
+Cijena undersamplinga je gubitak informacija: odbačeno je više od 99\,\%
+legitimnih transakcija. Undersampling je proveden prije podjele, pa je i testni
+dio balansiran; metrike balansiranog skupa vrijede za raspodjelu 1:1, a ne za
+stvarni udio prevara, gdje bi preciznost bila znatno niža. Zato model gradimo i
+procjenjujemo na oba skupa. Na nebalansiranom skupu, gdje undersampling ne
+primjenjujemo, nisku vjerovatnoću prevara nadoknađujemo pomjeranjem praga
+odluke (\emph{threshold moving}) na validacijskom dijelu.
+\referencaKod{2.2-D Uticaj nebalansiranosti i undersampling}
+
+\subsubsection*{Podešavanje hiperparametara i praga odluke}
+\texttt{GridSearchCV} sa stratifikovanom 5-strukom unakrsnom validacijom na
+trening dijelu pretražuje $C\in\{0{,}01;\,0{,}1;\,1;\,10;\,100\}$ (log skala),
+vrstu regularizacije (\texttt{l1\_ratio} 0 za Ridge, 0,5 za ElasticNet i 1 za
+Lasso) i zapis iznosa (kontinuiran ili 10 intervala). To je $5\cdot3\cdot2=30$
+kombinacija, odnosno 150 treniranja po skupu. Za svaku kombinaciju računamo ROC AUC i F1.
+Model biramo po ROC AUC, jer ne zavisi od praga i ne može ga ,,napumpati``
+većinska klasa. Zatim na validacijskom dijelu biramo prag koji maksimizira F1.
+
+\begin{table}[H]\centering\small
+\caption{Izabrani hiperparametri i prag; za poređenje i kombinacija koju bi izabrao F1 pri pragu 0,5}\label{tab:lr-hiperparametri}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Ylcccccc@{}}\toprule
+Skup & Kriterij & Iznos & $C$ & Kazna & CV ROC AUC & CV F1 & Prag \\ \midrule
+Balansirani & ROC AUC & intervali & 1 & Lasso & 0,975 & 0,926 & 0,526 \\
+ & F1 & \multicolumn{6}{l}{isti model} \\ \midrule
+Nebalansirani & ROC AUC & intervali & 1 & Lasso & 0,935 & 0,029 & 0,089 \\
+ & F1 & kontinuiran & 100 & Ridge & 0,866 & 0,176 & -- \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.28\textheight,keepaspectratio]{slike/lr_tuning.png}
+\caption{CV ROC AUC u zavisnosti od $C$, vrste regularizacije i zapisa iznosa.}\label{fig:lr-tuning}
+\end{figure}
+
+Na oba skupa izabran je model s 10 intervala iznosa, $C=1$, Lasso
+regularizacijom. Intervali podižu najbolji CV ROC AUC sa
+0,905 na 0,975 na balansiranom i sa 0,885 na 0,935 na nebalansiranom skupu,
+čime potvrđuju obrazac sa slike~\ref{fig:lr-iznos}. Prejaka regularizacija
+($C=0{,}01$) na nebalansiranom skupu svodi sve koeficijente na nulu, pa ROC AUC
+pada na 0,5, tj. na nivo slučajnog modela.
+
+Na balansiranom skupu oba kriterija biraju isti model. Na nebalansiranom skupu
+F1 pri pragu 0,5 izabrao bi gotovo neregularizovan model ($C=100$) sa slabijim
+razdvajanjem klasa. F1 pri fiksnom pragu tu se računa na samo 10--11 prevara po
+preklopu i nagrađuje model čije vjerovatnoće slučajno pređu 0,5. Izabrani model
+pri pragu 0,5 ima F1 od svega 0,03, jer njegove vjerovatnoće prevara rijetko
+prelaze 0,5; zato je prag na validaciji spušten na 0,089. Na balansiranom skupu
+izabrani prag (0,526) praktično je jednak 0,5.
+\referencaKod{2.2-E Podešavanje hiperparametara}
+
+\subsubsection*{Konačna procjena na testnom skupu}
+\begin{table}[H]\centering\small
+\caption{Rezultati na testnom skupu}\label{tab:lr-test}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Yrrrrrrr@{}}\toprule
+Model & Tačn. & Osjetlj. & Specif. & Precizn. & F1 & Kappa & ROC AUC \\ \midrule
+\multicolumn{8}{@{}l}{\emph{Balansirani skup}} \\
+Osnovni, prag 0,5 & 0,819 & 0,811 & 0,827 & 0,824 & 0,817 & 0,638 & 0,914 \\
+Podešeni, prag 0,5 & 0,931 & 0,933 & 0,930 & 0,930 & 0,931 & 0,863 & 0,981 \\
+Podešeni, prag 0,526 & 0,932 & 0,931 & 0,933 & 0,933 & 0,932 & 0,863 & 0,981 \\ \midrule
+\multicolumn{8}{@{}l}{\emph{Nebalansirani skup}} \\
+Osnovni, prag 0,5 & 0,994 & 0,059 & 0,999 & 0,333 & 0,100 & 0,098 & 0,854 \\
+Podešeni, prag 0,5 & 0,994 & 0,000 & 1,000 & 0,000 & 0,000 & 0,000 & 0,918 \\
+Podešeni, prag 0,089 & 0,984 & 0,412 & 0,988 & 0,159 & 0,230 & 0,223 & 0,918 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.85\linewidth,height=.26\textheight,keepaspectratio]{slike/lr_konfuzijske_matrice.png}
+\caption{Konfuzijske matrice podešenih modela na testnom skupu uz izabrani prag.}\label{fig:lr-konfuzijske}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.5\linewidth,height=.28\textheight,keepaspectratio]{slike/lr_roc.png}
+\caption{ROC krive podešenih modela na testnom skupu.}\label{fig:lr-roc}
+\end{figure}
+
+Na balansiranom skupu podešavanje podiže kappa statistiku sa 0,64 na 0,86 i
+ROC AUC sa 0,91 na 0,98, a osjetljivost i specifičnost su oko 0,93. Na
+nebalansiranom skupu podešeni model uz prag 0,5 ne otkriva nijednu prevaru, a
+uz prag 0,089 otkriva 7 od 17 testnih prevara (osjetljivost 0,41) uz 37 lažnih
+uzbuna (preciznost 0,16). Osnovni model otkriva samo jednu prevaru, a ROC AUC
+raste sa 0,85 na 0,92. Tačnost i specifičnost ostaju oko 0,98--0,99 u svim
+varijantama i ne razlikuju modele. Sa 17 testnih prevara jedna prevara mijenja
+osjetljivost za oko 6 procentnih poena, pa testne metrike ovog skupa treba
+čitati zajedno s unakrsnom validacijom.
+\referencaKod{2.2-F Konačna procjena na testnom skupu}
+
+\subsubsection*{Tumačenje koeficijenata}
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.32\textheight,keepaspectratio]{slike/lr_koeficijenti.png}
+\caption{Najveći koeficijenti podešenih modela i koeficijenti intervala iznosa.}\label{fig:lr-koeficijenti}
+\end{figure}
+
+Koeficijenti logističke regresije su parametri modela naučeni iz podataka.
+Lasso zadržava 179 od 406 koeficijenata na balansiranom i samo 58 od 340 na
+nebalansiranom skupu. Na oba skupa najveći koeficijenti pripadaju vrsti kupovine:
+\texttt{shopping\_net/pos}, \texttt{misc\_net}, \texttt{entertainment} i
+\texttt{home} smanjuju šansu prevare u odnosu na ostale vrste, dok
+\texttt{gas\_transport} i noćni sati (\texttt{hour\_cos}) je povećavaju. To se
+slaže s obrascima iz analize podataka. Pojedina zanimanja s pozitivnim
+koeficijentom na nebalansiranom skupu pojavljuju se uz svega jednu ili dvije
+prevare, pa su vjerovatno slučajne veze. Koeficijenti intervala iznosa prate
+sliku~\ref{fig:lr-iznos}: na balansiranom skupu su negativni za oko 30--90 USD
+i snažno pozitivni iznad oko 200 USD, a na nebalansiranom je pozitivan samo
+najviši interval.
+\referencaKod{2.2-G Tumačenje koeficijenata}
+
+\subsubsection*{Poređenje balansiranog i nebalansiranog skupa}
+\begin{table}[H]\centering\small
+\caption{Podešeni model uz izabrani prag: unakrsna validacija i test}\label{tab:lr-sazetak}
+\begin{tabularx}{\linewidth}{@{}Ycccc@{}}\toprule
+& \multicolumn{2}{c}{CV, razvojni dio} & \multicolumn{2}{c}{Test} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Metrika & Balansirani & Nebalansirani & Balansirani & Nebalansirani \\ \midrule
+Tačnost & 0,929 $\pm$ 0,005 & 0,984 $\pm$ 0,005 & 0,932 & 0,984 \\
+Osjetljivost & 0,924 $\pm$ 0,004 & 0,486 $\pm$ 0,093 & 0,931 & 0,412 \\
+Specifičnost & 0,933 $\pm$ 0,008 & 0,987 $\pm$ 0,005 & 0,933 & 0,988 \\
+Preciznost & 0,932 $\pm$ 0,008 & 0,187 $\pm$ 0,056 & 0,933 & 0,159 \\
+F1 & 0,928 $\pm$ 0,005 & 0,266 $\pm$ 0,068 & 0,932 & 0,230 \\
+Kappa & 0,857 $\pm$ 0,011 & 0,260 $\pm$ 0,069 & 0,863 & 0,223 \\
+ROC AUC & 0,976 $\pm$ 0,002 & 0,932 $\pm$ 0,035 & 0,981 & 0,918 \\
+\bottomrule\end{tabularx}\end{table}
+
+Na balansiranom (undersamplovanom) skupu logistička regresija s intervalima
+iznosa postiže kappa
+oko 0,86 i ROC AUC oko 0,98, uz gotovo iste rezultate unakrsne validacije i
+testa. Na nebalansiranom skupu isti algoritam i dalje dobro razdvaja klase
+(ROC AUC oko 0,92--0,93), ali otkriva tek oko polovine prevara uz nisku
+preciznost (F1 i kappa oko 0,22--0,27). Razlika ne potiče od algoritma, nego od
+broja primjera manjinske klase (4\,503 naspram 53 u treningu) i od same mjere:
+na raspodjeli 1:1 preciznost je mnogo lakše postići nego kada na svaku prevaru
+dolazi oko 170 legitimnih transakcija. Za stvarnu primjenu mjerodavni su
+osjetljivost, preciznost i F1 na nebalansiranom skupu, dok balansirani skup
+pokazuje koliko obrazaca model može naučiti uz dovoljno prevara. Linearni model
+ne opisuje interakcije iznosa, vrste kupovine i sata, koje bolje mogu opisati
+nelinearni modeli.
+\referencaKod{2.2-H Sažetak poređenja}
