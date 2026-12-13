@@ -209,8 +209,8 @@ broj lažnih uzbuna. Logistička regresija bez oversamplinga imala je niži prag
 \subsubsection*{Konačna procjena na testnom skupu}
 \begin{table}[H]\centering\small
 \caption{Rezultati na testnom skupu}\label{tab:mlp-test}
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabularx}{\linewidth}{@{}Yrrrrrrrrr@{}}\toprule
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrrr@{}}\toprule
 Model & FP & FN & TP & Tačn. & Osjetlj. & Specif. & Precizn. & F1 & Kappa \\ \midrule
 \multicolumn{10}{@{}l}{\emph{Balansirani skup}} \\
 Osnovni, prag 0,5 & 43 & 42 & 1\,459 & 0,972 & 0,972 & 0,971 & 0,971 & 0,972 & 0,943 \\
@@ -219,7 +219,7 @@ Podešeni, prag 0,500 & 41 & 36 & 1\,465 & 0,974 & 0,976 & 0,973 & 0,973 & 0,974
 Osnovni, prag 0,5 & 2 & 13 & 4 & 0,995 & 0,235 & 0,999 & 0,667 & 0,348 & 0,346 \\
 Podešeni, prag 0,5 & 17 & 9 & 8 & 0,991 & 0,471 & 0,994 & 0,320 & 0,381 & 0,377 \\
 Podešeni, prag 0,805 & 7 & 11 & 6 & 0,994 & 0,353 & 0,998 & 0,462 & 0,400 & 0,397 \\
-\bottomrule\end{tabularx}\end{table}
+\bottomrule\end{tabular*}\end{table}
 
 \begin{figure}[H]\centering
 \includegraphics[width=.85\linewidth,height=.26\textheight,keepaspectratio]{slike/mlp_konfuzijske_matrice.png}
@@ -251,8 +251,8 @@ izvorni ulaz (deset ponavljanja) i mjerimo pad AP. Kategorički ulaz permutujemo
 kao cjelinu, pa važnost obuhvata sve njegove one-hot kolone i interakcije.
 
 \begin{figure}[H]\centering
-\includegraphics[width=\linewidth,height=.27\textheight,keepaspectratio]{slike/mlp_ucenje_vaznost.png}
-\caption{Trening gubitak podešenih mreža i permutacijska važnost ulaza na validacijskom dijelu.}\label{fig:mlp-ucenje-vaznost}
+\includegraphics[width=.62\linewidth,height=.25\textheight,keepaspectratio]{slike/mlp_tok_ucenja.png}
+\caption{Trening gubitak podešenih mreža po epohama.}\label{fig:mlp-tok-ucenja}
 \end{figure}
 
 Obje mreže prestaju učiti prije granice od 300 epoha (59 i 79 epoha). Uz stopu
@@ -262,6 +262,11 @@ skupu (AP $0{,}994\pm0{,}001$). Na nebalansiranom skupu AP iznosi
 $0{,}487\pm0{,}027$, a mreža otkriva 10 do 12 od 17 validacijskih prevara uz 8
 do 10 lažnih uzbuna. Inicijalizacija, dakle, mijenja jednu do dvije otkrivene
 prevare, ali manje od podjele na preklope.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.3\textheight,keepaspectratio]{slike/mlp_vaznost.png}
+\caption{Permutacijska važnost ulaza na validacijskom dijelu: pad AP nakon permutacije (srednja vrijednost i std.\ dev.\ deset ponavljanja).}\label{fig:mlp-vaznost}
+\end{figure}
 
 Na oba skupa najvažniji su iznos (pad AP 0,40 i 0,46) i vrsta kupovine (0,14 i
 0,24). Na nebalansiranom skupu važni su i sat (\texttt{hour\_cos}, 0,20) i spol
