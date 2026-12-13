@@ -1,0 +1,307 @@
+\clearpage
+\subsection{Višeslojni perceptron}\label{sec:viseslojni-perceptron}
+\textbf{Odgovorni član.} \ClanPet.
+
+Višeslojni perceptron (\texttt{MLPClassifier}) ulaze vodi kroz jedan ili više
+skrivenih slojeva neurona. Skriveni neuron računa težinsku sumu ulaza i
+primjenjuje ReLU aktivaciju, $h=\max(0,\,W_1x+b_1)$, a izlazni neuron daje
+vjerovatnoću prevare $p=1/(1+e^{-(w_2^{\top}h+b_2)})$. Težine učimo propagacijom
+greške unazad i Adam optimizacijom na mini-skupovima od 200 redova, uz
+minimizaciju log-gubitka i L2 kazne $\frac{\alpha}{2n}\sum w^2$. Učenje staje
+kada se gubitak deset epoha zaredom ne smanji za više od $10^{-4}$ ili nakon
+najvećeg dozvoljenog broja epoha. Kao kod logističke regresije, model gradimo
+nad oba pripremljena skupa iz odjeljka~\ref{sec:priprema} i rezultate poredimo.
+Kodiranje, standardizacija i uzorkovanje čine korake \texttt{imblearn}
+\texttt{Pipeline} objekta i prilagođavaju se isključivo trening dijelu, odnosno
+trening preklopu pri unakrsnoj validaciji.
+
+\subsubsection*{Podjela skupa podataka}
+Koristimo istu podjelu kao logistička regresija: svaki skup dijelimo
+stratifikovano u omjeru 60\,:\,20\,:\,20 (seed 42). Isti postupak daje iste
+transakcije u trening, validacijskom i testnom dijelu, pa su rezultati dva modela
+direktno uporedivi. Trening dio služi za učenje, izbor ulaza i unakrsnu
+validaciju pri podešavanju, validacijski za izbor praga odluke, a testni dio
+koristimo samo jednom, za konačnu procjenu. Osnovni model i metode balansiranja
+dodatno procjenjujemo stratifikovanom 5-strukom unakrsnom validacijom na
+razvojnom dijelu (trening\,+\,validacija, 80\,\%).
+
+\begin{table}[H]\centering\small
+\caption{Podjela skupova za višeslojni perceptron}\label{tab:mlp-podjela}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}\toprule
+Skup i dio & Redovi & Legitimne & Prevare & Udio prevara (\%) \\ \midrule
+Balansirani -- trening & 9\,006 & 4\,503 & 4\,503 & 50,00 \\
+Balansirani -- validacija & 3\,003 & 1\,501 & 1\,502 & 50,02 \\
+Balansirani -- test & 3\,003 & 1\,502 & 1\,501 & 49,98 \\ \midrule
+Nebalansirani -- trening & 9\,000 & 8\,947 & 53 & 0,59 \\
+Nebalansirani -- validacija & 3\,000 & 2\,983 & 17 & 0,57 \\
+Nebalansirani -- test & 3\,000 & 2\,983 & 17 & 0,57 \\
+\bottomrule\end{tabularx}\end{table}
+\referencaKod{2.2-A Podjela na trening, validacijski i testni skup}
+
+\subsubsection*{Dodatna analiza i priprema za višeslojni perceptron}
+Na trening dijelu provjeravamo dvije osobine ulaza važne za neuronsku mrežu.
+
+\textbf{Skala numeričkih ulaza.} Neuron sabira ulaze pomnožene težinama, a sve
+težine uče se istom stopom učenja. Standardna devijacija ulaza na treningu kreće
+se od oko 0,6 za ciklične zapise sata i dana do oko 29 za udaljenost. Ulazi
+velikog raspona bez skaliranja dominiraju sumom, pa je učenje sporije i
+nestabilnije. Standardizaciju iz pripreme zato zadržavamo, a njen efekat
+provjeravamo i izostavljanjem.
+
+\textbf{Broj kolona nakon kodiranja.} Svaka kolona povezana je sa svakim neuronom
+prvog skrivenog sloja. Kodiranje svih ulaza iz pripreme daje 399 kolona na
+balansiranom i 333 na nebalansiranom treningu, odnosno 39\,900 i 33\,300 težina
+uz 100 neurona, a nebalansirani trening ima samo 53 prevare. Većinu kolona daju
+trgovac i zanimanje, čije kategorije opisuju po nekoliko transakcija, pa ih
+mreža lako zapamti. Zato poredimo varijante bez trgovca i zanimanja, te bez
+savezne države (51 kolona). Lokaciju korisnika i dalje opisuju koordinate,
+populacija grada i udaljenost.
+
+O ulazima odlučuje 5-struka unakrsna validacija na trening dijelu uz
+podrazumijevani model. Kriterij je prosječna preciznost (AP), površina ispod
+precision--recall krive. AP ne zavisi od praga, usmjeren je na klasu prevare,
+a slučajni model ima AP jednak udjelu prevara.
+
+\begin{table}[H]\centering\small
+\caption{Izbor ulaza: 5-struka unakrsna validacija na trening dijelu}\label{tab:mlp-ulazi}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}\toprule
+& \multicolumn{2}{c}{Kolone} & \multicolumn{2}{c}{CV AP} & CV ROC AUC \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-6}
+Ulazi & Bal. & Nebal. & Bal. & Nebal. & Nebal. \\ \midrule
+Svi ulazi iz pripreme & 399 & 333 & 0,985 & 0,330 & 0,895 \\
+Bez trgovca i zanimanja & 77 & 76 & 0,990 & 0,343 & 0,914 \\
+Bez trgovca, zanimanja i države & 26 & 26 & 0,992 & 0,454 & 0,943 \\
+Isto, bez standardizacije & 26 & 26 & 0,932 & 0,292 & 0,883 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.25\textheight,keepaspectratio]{slike/mlp_ulazi.png}
+\caption{CV AP varijanti ulaza (srednja vrijednost i std.\ dev.\ pet preklopa); obojena je izabrana varijanta.}\label{fig:mlp-ulazi}
+\end{figure}
+
+Bez standardizacije CV AP pada sa 0,992 na 0,932 na balansiranom i sa 0,454
+na 0,292 na nebalansiranom skupu. Izostavljanje trgovca, zanimanja i države
+smanjuje broj kolona na 26 i podiže CV AP na oba skupa, na nebalansiranom sa
+0,330 na 0,454. Kao pripremu specifičnu za ovaj algoritam zato koristimo deset
+numeričkih ulaza, vrstu kupovine i spol. Za ostale algoritme priprema iz
+odjeljka~\ref{sec:priprema} ostaje nepromijenjena.
+\referencaKod{2.2-B Dodatna analiza i priprema za višeslojni perceptron}
+
+\subsubsection*{Osnovni model, metrike i unakrsna validacija}
+Osnovni model koristi podrazumijevane postavke: jedan skriveni sloj sa 100
+neurona, $\alpha=10^{-4}$, početnu stopu učenja 0,001, najviše 200 epoha i
+prag 0,5. Iz konfuzijske matrice računamo tačnost, osjetljivost $TP/(TP+FN)$,
+specifičnost $TN/(TN+FP)$, preciznost $TP/(TP+FP)$, F1 i kappa statistiku, a
+dodajemo ROC AUC i AP. Validacijski dio nebalansiranog skupa ima samo 17
+prevara, pa osnovni model procjenjujemo 5-strukom unakrsnom validacijom na
+razvojnom dijelu.
+
+\begin{table}[H]\centering\small
+\caption{Osnovni model: 5-struka unakrsna validacija (sredina $\pm$ std.\ dev.)}\label{tab:mlp-osnovni}
+\begin{tabular}{@{}lcc@{}}\toprule
+Metrika & Balansirani & Nebalansirani \\ \midrule
+Tačnost & 0,969 $\pm$ 0,003 & 0,995 $\pm$ 0,002 \\
+Osjetljivost & 0,971 $\pm$ 0,002 & 0,300 $\pm$ 0,137 \\
+Specifičnost & 0,968 $\pm$ 0,005 & 0,999 $\pm$ 0,001 \\
+Preciznost & 0,968 $\pm$ 0,005 & 0,597 $\pm$ 0,300 \\
+F1 & 0,969 $\pm$ 0,003 & 0,397 $\pm$ 0,187 \\
+Kappa & 0,938 $\pm$ 0,005 & 0,395 $\pm$ 0,188 \\
+ROC AUC & 0,995 $\pm$ 0,001 & 0,946 $\pm$ 0,040 \\
+AP & 0,994 $\pm$ 0,001 & 0,450 $\pm$ 0,257 \\
+\bottomrule\end{tabular}\end{table}
+
+Na balansiranom skupu osnovni model postiže kappa 0,94 uz malu varijabilnost
+preklopa. Na nebalansiranom skupu tačnost od 0,995 gotovo je jednaka tačnosti
+modela koji sve transakcije proglasi legitimnim (0,994), a model otkriva tek
+oko trećine prevara. Standardna devijacija F1 i kappa od oko 0,19 pokazuje da
+rezultat zavisi od 14 prevara u svakom preklopu. AP od 0,450 znatno je iznad
+slučajnih 0,006: model rangira prevare dobro, ali uz prag 0,5 većina ostaje
+ispod granice odluke.
+\referencaKod{2.2-C Osnovni model i metrike}
+
+\subsubsection*{Uticaj nebalansiranosti, oversampling i undersampling}
+Uticaj nebalansiranosti vidimo poređenjem osnovnog modela na dva skupa
+(tabela~\ref{tab:mlp-osnovni}). Balansirani skup već je rezultat slučajnog
+undersamplinga izvornog skupa. Na nebalansiranom skupu dodatno poredimo
+slučajni undersampling (RUS), slučajni oversampling (ROS), koji ponavlja
+postojeće prevare, i SMOTE, koji stvara sintetičke prevare interpolacijom
+između susjednih prevara. Svaku metodu primjenjujemo samo na trening preklop,
+uz omjere prevara i legitimnih transakcija 1:10, 1:2 i 1:1, dok validacijski
+preklop zadržava stvarni udio prevara. Metodu biramo po srednjoj F1-mjeri
+pri pragu 0,5.
+
+\begin{table}[H]\centering\small
+\caption{Metode balansiranja na nebalansiranom razvojnom dijelu (sredina 5-struke CV, prag 0,5)}\label{tab:mlp-balansiranje}
+\begin{tabular}{@{}llrrrr@{}}\toprule
+Metoda & Omjer & Osjetljivost & Preciznost & F1 & AP \\ \midrule
+Bez balansiranja & -- & 0,300 & 0,597 & 0,397 & 0,450 \\ \midrule
+RUS & 1:10 & 0,657 & 0,224 & 0,331 & 0,400 \\
+ & 1:2 & 0,786 & 0,043 & 0,082 & 0,350 \\
+ & 1:1 & 0,829 & 0,026 & 0,051 & 0,263 \\ \midrule
+ROS & 1:10 & 0,357 & 0,531 & 0,425 & 0,427 \\
+ & 1:2 & 0,386 & 0,537 & \textbf{0,446} & 0,406 \\
+ & 1:1 & 0,386 & 0,498 & 0,433 & 0,413 \\ \midrule
+SMOTE & 1:10 & 0,343 & 0,521 & 0,409 & 0,400 \\
+ & 1:2 & 0,314 & 0,428 & 0,359 & 0,348 \\
+ & 1:1 & 0,386 & 0,441 & 0,408 & 0,359 \\
+\bottomrule\end{tabular}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.26\textheight,keepaspectratio]{slike/mlp_balansiranje.png}
+\caption{F1 i AP metoda balansiranja u zavisnosti od omjera nakon uzorkovanja.}\label{fig:mlp-balansiranje}
+\end{figure}
+
+Najveću F1 daje ROS uz omjer 1:2 (0,446 prema 0,397 bez balansiranja), uz rast
+osjetljivosti sa 0,30 na 0,39 i pad preciznosti sa 0,60 na 0,54. Razlika je
+manja od standardne devijacije F1 između preklopa (oko 0,17), a nijedna metoda
+ne povećava AP. Balansiranje, dakle, pomjera granicu odluke prema prevarama, ali
+ne poboljšava rangiranje transakcija. Undersampling najviše podiže osjetljivost,
+ali uz omjer 1:1 mreža uči na samo 112 transakcija (56 prevara po trening
+preklopu), pa preciznost pada na 0,03. SMOTE nije bolji od ROS-a: nove tačke
+nastaju između malog broja postojećih prevara, a interpolirane one-hot
+vrijednosti ne odgovaraju stvarnim kategorijama. Za nebalansirani skup zato
+koristimo ROS, a omjer podešavamo zajedno s hiperparametrima.
+\referencaKod{2.2-D Uticaj nebalansiranosti, oversampling i undersampling}
+
+\subsubsection*{Podešavanje hiperparametara i praga odluke}
+\texttt{GridSearchCV} sa stratifikovanom 5-strukom unakrsnom validacijom na
+trening dijelu pretražuje vrijednosti iz tabele~\ref{tab:mlp-mreza}. To je 40
+kombinacija za balansirani i 120 za nebalansirani skup, uz najviše 300 epoha.
+Model biramo po AP, jer ne zavisi od praga i na nebalansiranom skupu razlikuje
+modele bolje od ROC AUC-a. Zatim na validacijskom dijelu biramo prag koji
+maksimizira F1.
+
+\begin{table}[H]\centering\small
+\caption{Pretražene vrijednosti hiperparametara}\label{tab:mlp-mreza}
+\begin{tabularx}{\linewidth}{@{}p{.3\linewidth}p{.33\linewidth}Y@{}}\toprule
+Parametar & Vrijednosti & Uloga \\ \midrule
+\texttt{hidden\_layer\_sizes} & (16), (32), (64), (32, 16) & broj slojeva i neurona \\
+\texttt{alpha} & $10^{-4}$, $10^{-3}$, $10^{-2}$, $10^{-1}$, 1 & jačina L2 kazne \\
+\texttt{learning\_rate\_init} & 0,001; 0,01 & početna stopa učenja \\
+Omjer ROS (nebalansirani) & 1:10, 1:2, 1:1 & ponavljanje prevara u treningu \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Izabrani hiperparametri, rezultat unakrsne validacije i prag}\label{tab:mlp-hiperparametri}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Ylcccccc@{}}\toprule
+Skup & Slojevi & $\alpha$ & Stopa & ROS & Trening AP & CV AP & Prag \\ \midrule
+Balansirani & (32, 16) & 0,01 & 0,01 & -- & 0,998 & 0,993 & 0,500 \\
+Nebalansirani & (64) & 0,1 & 0,001 & 1:1 & 0,973 & 0,518 & 0,805 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.28\textheight,keepaspectratio]{slike/mlp_tuning.png}
+\caption{AP na trening i validacijskim preklopima u zavisnosti od $\alpha$ uz ostale izabrane parametre. Pojas označava jednu standardnu devijaciju.}\label{fig:mlp-tuning}
+\end{figure}
+
+Na balansiranom skupu prvih pet kombinacija razlikuje se za najviše 0,001 AP, a
+trening i validacijski AP gotovo se poklapaju. Uz 4\,503 prevare mreža nema
+izražen overfitting. Na nebalansiranom skupu uz $\alpha\le0{,}01$ trening AP je
+gotovo 1, a validacijski oko 0,40--0,43, jer mreža pamti ponovljene prevare.
+Kazna $\alpha=0{,}1$ spušta trening AP na 0,973 i podiže validacijski na 0,518,
+dok $\alpha=1$ vodi u underfitting. Izabrani prag nebalansiranog modela je 0,805.
+Oversampling 1:1 podiže procijenjene vjerovatnoće prevare, pa viši prag smanjuje
+broj lažnih uzbuna. Logistička regresija bez oversamplinga imala je niži prag od 0,089.
+\referencaKod{2.2-E Podešavanje hiperparametara}
+
+\subsubsection*{Konačna procjena na testnom skupu}
+\begin{table}[H]\centering\small
+\caption{Rezultati na testnom skupu}\label{tab:mlp-test}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrrr@{}}\toprule
+Model & FP & FN & TP & Tačn. & Osjetlj. & Specif. & Precizn. & F1 & Kappa \\ \midrule
+\multicolumn{10}{@{}l}{\emph{Balansirani skup}} \\
+Osnovni, prag 0,5 & 43 & 42 & 1\,459 & 0,972 & 0,972 & 0,971 & 0,971 & 0,972 & 0,943 \\
+Podešeni, prag 0,500 & 41 & 36 & 1\,465 & 0,974 & 0,976 & 0,973 & 0,973 & 0,974 & 0,949 \\ \midrule
+\multicolumn{10}{@{}l}{\emph{Nebalansirani skup}} \\
+Osnovni, prag 0,5 & 2 & 13 & 4 & 0,995 & 0,235 & 0,999 & 0,667 & 0,348 & 0,346 \\
+Podešeni, prag 0,5 & 17 & 9 & 8 & 0,991 & 0,471 & 0,994 & 0,320 & 0,381 & 0,377 \\
+Podešeni, prag 0,805 & 7 & 11 & 6 & 0,994 & 0,353 & 0,998 & 0,462 & 0,400 & 0,397 \\
+\bottomrule\end{tabular*}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.85\linewidth,height=.26\textheight,keepaspectratio]{slike/mlp_konfuzijske_matrice.png}
+\caption{Konfuzijske matrice podešenih modela na testnom skupu uz izabrani prag.}\label{fig:mlp-konfuzijske}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.27\textheight,keepaspectratio]{slike/mlp_roc_pr.png}
+\caption{ROC i precision--recall krive podešenih modela na testnom skupu.}\label{fig:mlp-roc-pr}
+\end{figure}
+
+Na balansiranom skupu podešavanje podiže kappa statistiku sa 0,943 na 0,949 i
+smanjuje broj propuštenih prevara sa 42 na 36 od 1\,501. ROC AUC i AP iznose
+0,997. Na nebalansiranom skupu osnovni model otkriva 4 od 17 testnih prevara.
+Podešeni model uz prag 0,805 otkriva 6 prevara uz 7 lažnih uzbuna (F1 0,400),
+a uz prag 0,5 otkrio bi 8 prevara uz 17 lažnih uzbuna. Testni ROC AUC raste sa
+0,861 na 0,876, a AP pada sa 0,380 na 0,296, iako je CV AP porastao sa 0,454
+na 0,518. Sa 17 testnih prevara jedna prevara mijenja osjetljivost za oko 6
+procentnih poena, pa testne metrike ovog skupa čitamo zajedno s unakrsnom
+validacijom.
+\referencaKod{2.2-F Konačna procjena na testnom skupu}
+
+\subsubsection*{Tok učenja, stabilnost i važnost ulaza}
+Težine mreže nemaju neposredno tumačenje kao koeficijenti logističke regresije.
+Zato pratimo trening gubitak po epohama, ponavljamo trening podešene
+konfiguracije sa pet seedova i računamo permutacijsku važnost ulaza na
+validacijskom dijelu. Kod permutacijske važnosti nasumično permutujemo jedan
+izvorni ulaz (deset ponavljanja) i mjerimo pad AP. Kategorički ulaz permutujemo
+kao cjelinu, pa važnost obuhvata sve njegove one-hot kolone i interakcije.
+
+\begin{figure}[H]\centering
+\includegraphics[width=.62\linewidth,height=.25\textheight,keepaspectratio]{slike/mlp_tok_ucenja.png}
+\caption{Trening gubitak podešenih mreža po epohama.}\label{fig:mlp-tok-ucenja}
+\end{figure}
+
+Obje mreže prestaju učiti prije granice od 300 epoha (59 i 79 epoha). Uz stopu
+učenja 0,01 gubitak balansirane mreže povremeno skoči, a uz 0,001 gubitak
+nebalansirane opada glatko. Promjena seeda malo mijenja rezultat na balansiranom
+skupu (AP $0{,}994\pm0{,}001$). Na nebalansiranom skupu AP iznosi
+$0{,}487\pm0{,}027$, a mreža otkriva 10 do 12 od 17 validacijskih prevara uz 8
+do 10 lažnih uzbuna. Inicijalizacija, dakle, mijenja jednu do dvije otkrivene
+prevare, ali manje od podjele na preklope.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.3\textheight,keepaspectratio]{slike/mlp_vaznost.png}
+\caption{Permutacijska važnost ulaza na validacijskom dijelu: pad AP nakon permutacije (srednja vrijednost i std.\ dev.\ deset ponavljanja).}\label{fig:mlp-vaznost}
+\end{figure}
+
+Na oba skupa najvažniji su iznos (pad AP 0,40 i 0,46) i vrsta kupovine (0,14 i
+0,24). Na nebalansiranom skupu važni su i sat (\texttt{hour\_cos}, 0,20) i spol
+(0,06), dok su ostali ulazi unutar jedne standardne devijacije od nule. To se
+slaže s obrascima iz odjeljka~\ref{sec:analiza}: prevare imaju veće iznose,
+češće su noću i u određenim vrstama kupovine.
+\referencaKod{2.2-G Tok učenja, stabilnost i važnost ulaza}
+
+\subsubsection*{Poređenje balansiranog i nebalansiranog skupa}
+\begin{table}[H]\centering\small
+\caption{Podešeni model uz izabrani prag: unakrsna validacija i test}\label{tab:mlp-sazetak}
+\begin{tabularx}{\linewidth}{@{}Ycccc@{}}\toprule
+& \multicolumn{2}{c}{CV, razvojni dio} & \multicolumn{2}{c}{Test} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Metrika & Balansirani & Nebalansirani & Balansirani & Nebalansirani \\ \midrule
+Tačnost & 0,968 $\pm$ 0,002 & 0,994 $\pm$ 0,002 & 0,974 & 0,994 \\
+Osjetljivost & 0,972 $\pm$ 0,005 & 0,514 $\pm$ 0,155 & 0,976 & 0,353 \\
+Specifičnost & 0,964 $\pm$ 0,005 & 0,997 $\pm$ 0,001 & 0,973 & 0,998 \\
+Preciznost & 0,965 $\pm$ 0,004 & 0,495 $\pm$ 0,175 & 0,973 & 0,462 \\
+F1 & 0,968 $\pm$ 0,002 & 0,503 $\pm$ 0,163 & 0,974 & 0,400 \\
+Kappa & 0,937 $\pm$ 0,004 & 0,500 $\pm$ 0,164 & 0,949 & 0,397 \\
+ROC AUC & 0,995 $\pm$ 0,001 & 0,951 $\pm$ 0,033 & 0,997 & 0,876 \\
+AP & 0,994 $\pm$ 0,001 & 0,450 $\pm$ 0,228 & 0,997 & 0,296 \\
+\bottomrule\end{tabularx}\end{table}
+
+Na balansiranom skupu višeslojni perceptron postiže kappa oko 0,94--0,95 i
+ROC AUC oko 0,995--0,997, uz gotovo iste rezultate unakrsne validacije i testa.
+Na nebalansiranom skupu u unakrsnoj validaciji otkriva oko polovine prevara uz
+preciznost oko 0,50, a na testu 6 od 17 prevara uz 7 lažnih uzbuna. Na istim
+podjelama logistička regresija ima na nebalansiranom skupu CV F1 0,266 i testni
+F1 0,230 (tabela~\ref{tab:lr-sazetak}). Mreža postiže znatno veću preciznost i
+F1, uz nešto nižu testnu osjetljivost (0,353 prema 0,412). To je u skladu s
+pretpostavkom da nelinearni model bolje opisuje kombinacije iznosa, vrste
+kupovine i sata. Najveći doprinos dala je dodatna priprema: izostavljanje
+kolona s mnogo kategorija podiglo je CV AP sa 0,330 na 0,454. Oversampling i
+podešavanje dodatno su povećali F1, ali ne nadoknađuju mali broj stvarnih
+prevara u treningu (53).
+\referencaKod{2.2-H Sažetak poređenja}
