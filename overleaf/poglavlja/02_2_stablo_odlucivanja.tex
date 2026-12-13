@@ -39,6 +39,13 @@ skupa imaju nula transakcija zajedničkih s testom, a balansirani razvojni
 skup zadržava omjer 1:1. Za podjelu, uzorkovanje i stabla koristimo
 \texttt{random\_state=42}.
 
+\textbf{Zajednička validacija.} Iz 10\,500 transakcija nebalansiranog razvojnog
+skupa stratifikovano izdvajamo 3\,150 (30\,\%). Iste transakcije izuzimamo iz
+oba treninga prije balansiranja i podešavanja. Za podešavanje tada imamo
+7\,350 nebalansiranih i 7\,340 balansiranih trening redova. Na tih istih
+3\,150 validacijskih transakcija poređujemo podešena stabla prema osjetljivosti,
+a pri izjednačenju prema F1-mjeri.
+
 \begin{table}[H]\centering\small
 \caption{Raspodjela klasa u dva razvojna skupa i zajedničkom testu}\label{tab:stablo-podjela}
 \begin{tabular}{@{}lrrrr@{}}\toprule
@@ -48,11 +55,11 @@ Balansirani razvojni skup & 5\,263 & 5\,263 & 10\,526 & 50,00 \\
 Zajednički test & 4\,474 & 26 & 4\,500 & 0,58 \\
 \bottomrule\end{tabular}\end{table}
 
-Razvojni skup dijelimo na stratifikovane foldove. Svaki fold se jednom
-koristi za validaciju, a preostali za trening. Kod pretrage s pet foldova
-jedan trening koristi približno četiri petine razvojnog skupa.
-Optimalnu konfiguraciju ponovo treniramo na cijelom razvojnom skupu.
-Zajednički test koristimo pri završnoj procjeni oba stabla.
+\textbf{Pet foldova za podešavanje.} Dok biramo način treninga, postavke svakog
+stabla tražimo na njegovim preostalim trening redovima. U svakom krugu četiri
+folda služe za učenje, a peti za provjeru F1-mjere. Nakon izbora načina treninga,
+za završnu procjenu podešavamo i treniramo stabla na cijelim razvojnim skupovima
+iz tabele. Zajednički test od 4\,500 transakcija služi za završnu procjenu.
 \referencaKod{2.2-A Podaci, priprema i podjela}
 
 \subsubsection*{Početno stablo i podešavanje}
@@ -110,9 +117,14 @@ Balansirani & Gini & 12 & 1 & 2 & 157 & $0{,}9694 \pm 0{,}0042$ \\
 \end{figure}
 \referencaKod{2.2-C Podešavanje hiperparametara}
 
-\subsubsection*{Evaluacija i uticaj balansiranja}
-Za izbor trening verzije prioritet je osjetljivost na zajedničkom testu. Uz
-nju razmatramo preciznost, F1, AP i broj lažno pozitivnih predikcija (FP).
+\subsubsection*{Evaluacija i poređenje načina treninga}
+Na zajedničkoj validaciji balansirano stablo pronalazi svih 18 prevara uz
+108 lažnih alarma, dok nebalansirano pronalazi 11 od 18 uz četiri lažna
+alarma. Po kriteriju osjetljivosti biramo balansirani trening.
+
+Na zajedničkom testu ocjenjujemo stabla podešena i trenirana na cijelim
+razvojnim skupovima. Uz osjetljivost razmatramo preciznost, F1, AP i broj
+lažno pozitivnih predikcija (FP).
 U konfuzijskoj matrici redovi označavaju stvarnu klasu, a kolone
 predikciju. FP su legitimne transakcije označene kao prevara, a FN su
 prevare označene kao legitimne. Za prevaru računamo osjetljivost
@@ -168,11 +180,11 @@ broj FP s 251 na 195 i log-gubitak s 0,170 na 0,716.
 \end{figure}
 
 Balansirani razvojni skup sadrži 5\,263 stvarnih prevara, a nebalansirani
-61. Razlika između stabala obuhvata drugačiji omjer klasa i različit broj
-primjera prevare u treningu.
-\referencaKod{2.2-D Evaluacija, gubici i uticaj balansiranja}
+61. Razlika u rezultatima može odražavati i omjer klasa i mnogo veći broj
+primjera prevare u balansiranom treningu.
+\referencaKod{2.2-D Evaluacija, gubici i poređenje načina treninga}
 
-\subsubsection*{Pravila grananja i izbor}
+\subsubsection*{Pravila grananja i zaključak}
 Vizuelni prikaz prva tri nivoa i tekstualni ispis koriste stvarna imena kolona
 nakon kodiranja. Cijela pravila dostupna su u bilježnici. Numeričke pragove
 tumačimo na standardizovanoj skali. Oba stabla prvo granaju po iznosu. Prag kod balansiranog stabla
@@ -186,10 +198,13 @@ one-hot doprinose po izvornom atributu.
 \caption{Prva tri nivoa podešenog stabla na balansiranom treningu.}\label{fig:stablo-pravila}
 \end{figure}
 
-\textbf{Izbor.} Biramo podešeno stablo na balansiranom treningu uz prioritet
-osjetljivosti. Na zajedničkom testu balansirano stablo pronalazi 25 od 26
-prevara (96,15\,\%), a nebalansirano 11 od 26 (42,31\,\%). Broj lažno
-pozitivnih predikcija je 195 prema 8, preciznost 11,36\,\% prema 57,89\,\%, a F1
-0,203 prema 0,489. Na ovom testu jedna prevara mijenja osjetljivost za
-3,85 procentnih poena.
-\referencaKod{2.2-E Pravila i izbor stabla}
+\textbf{Zaključak.} Na zajedničkoj validaciji odabrali smo podešeno stablo
+trenirano na balansiranom skupu jer nam je prioritet propustiti što manje
+prevara. Na završnom testu to je stablo otkrilo 25 od 26 prevara (96,15\,\%),
+a stablo s nebalansiranog treninga 11 od 26 (42,31\,\%). Time smo otkrili
+14 dodatnih prevara uz 187 dodatnih lažnih alarma (195 prema 8). Stablo s
+nebalansiranog treninga zato je prikladnije kada je važnije smanjiti broj
+nepotrebnih provjera. Na testu je imalo i veću F1-mjeru (0,489 prema 0,203).
+Među 26 testnih prevara jedna transakcija mijenja osjetljivost za 3,85
+procentnih poena, pa rezultat tumačimo u okviru ovog uzorka.
+\referencaKod{2.2-E Pravila grananja i zaključak}
