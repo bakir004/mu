@@ -1,0 +1,204 @@
+\clearpage
+\subsection{SVM s radijalnom jezgrom (RBF)}\label{sec:svm-rbf}
+\textbf{Odgovorni član.} \ClanTri.
+
+Mašina potpornih vektora (\texttt{SVC}) traži razdvajajuću granicu s najvećom
+marginom između klasa. Radijalna bazna funkcija (RBF) omogućava zakrivljenu
+granicu i nelinearno razdvajanje. Jezgro računa sličnost transakcija kao
+$K(\mathbf{x}_i,\mathbf{x}_j)=\exp(-\gamma\|\mathbf{x}_i-\mathbf{x}_j\|^2)$.
+Parametar $C$ određuje kaznu za greške na treningu: veći $C$ više kažnjava
+pogrešne klasifikacije, dok $\gamma$ određuje koliko lokalno pojedinačni
+primjeri utiču na granicu. Ispitujemo oba pripremljena skupa iz
+odjeljka~\ref{sec:priprema}, balansirani i nebalansirani.
+
+\subsubsection*{Učitavanje, priprema i podjela podataka}
+Ulaze učitavamo iz pripremljenih datoteka prije imputacije, kodiranja i
+skaliranja. Koristimo deset numeričkih i pet kategoričkih atributa.
+Numeričke ulaze nadomještamo medijanom i standardizujemo, a kategoričke
+nadomještamo najčešćom vrijednošću i one-hot kodiramo. Kategorije s manje od
+20 pojavljivanja grupišu se unutar trening preklopa, a nepoznate kategorije
+se ignorišu pri kodiranju. Pretprocesor i model čine jedan
+\texttt{Pipeline}; zato se imputacija, grupisanje, kodiranje i skaliranje
+prilagođavaju samo trening podacima, odnosno trening preklopu.
+
+Svaki skup dijelimo stratifikovano u omjeru 60\,:\,20\,:\,20
+(\texttt{random\_state=42}), kao kod logističke regresije i MLP-a. Trening
+dio koristimo za podešavanje, validacijski za izbor praga odluke, a testni
+samo za završnu procjenu.
+
+\begin{table}[H]\centering\small
+\caption{Podjela skupova za SVM s RBF jezgrom}\label{tab:svm-podjela}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}\toprule
+Skup i dio & Redovi & Legitimne & Prevare & Udio prevara (\%) \\ \midrule
+Balansirani -- trening & 9\,006 & 4\,503 & 4\,503 & 50,00 \\
+Balansirani -- validacija & 3\,003 & 1\,501 & 1\,502 & 50,02 \\
+Balansirani -- test & 3\,003 & 1\,502 & 1\,501 & 49,98 \\ \midrule
+Nebalansirani -- trening & 9\,000 & 8\,947 & 53 & 0,59 \\
+Nebalansirani -- validacija & 3\,000 & 2\,983 & 17 & 0,57 \\
+Nebalansirani -- test & 3\,000 & 2\,983 & 17 & 0,57 \\
+\bottomrule\end{tabularx}\end{table}
+
+Svih 87 prevara iz nebalansiranog uzorka nalazi se i u balansiranom skupu.
+Zato svaki model treniramo i testiramo unutar iste verzije podataka; model
+naučen na jednom skupu ne procjenjujemo na drugom.
+\referencaKod{2.2-A Učitavanje i podjela podataka}
+
+\subsubsection*{Osnovni model i unakrsna validacija}
+Osnovni model koristi $C=1$, \texttt{gamma='scale'}, bez ponderisanja klasa
+i podrazumijevani prag nula na SVM skoru. Za procjenu razdvajanja klasa
+računamo ROC AUC i prosječnu preciznost (AP); AP je posebno informativna
+kada je prevara rijetka. Dodatno računamo tačnost, osjetljivost,
+specifičnost, preciznost, F1 i Cohenovu kappa statistiku.
+
+Osnovni model procjenjujemo stratifikovanom 5-strukom unakrsnom validacijom
+na trening dijelu. Tabela~\ref{tab:svm-osnovni} prikazuje CV rezultate i
+rezultate validacijskog dijela pri podrazumijevanom pragu nula.
+
+\begin{table}[H]\centering\small
+\caption{Osnovni model: CV na trening dijelu i validacija pri pragu nula}
+\label{tab:svm-osnovni}
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+& \multicolumn{2}{c}{CV, sredina $\pm$ std.\ dev.}
+& \multicolumn{5}{c}{Validacija, prag 0} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-8}
+Skup & AP & ROC AUC & Osj. & Prec. & F1 & ROC AUC & AP \\ \midrule
+Balansirani & 0,967 $\pm$ 0,004 & 0,966 $\pm$ 0,003
+& 0,930 & 0,926 & 0,928 & 0,977 & 0,975 \\
+Nebalansirani & 0,455 $\pm$ 0,116 & 0,902 $\pm$ 0,029
+& 0,000 & 0,000 & 0,000 & 0,915 & 0,428 \\
+\bottomrule\end{tabular*}\end{table}
+
+Na balansiranom skupu osnovni model postiže uravnotežene rezultate. Na
+nebalansiranom skupu prag nula ne označava nijednu validacijsku transakciju
+kao prevaru, iako su ROC AUC i AP znatno iznad rezultata slučajnog rangiranja.
+Model, dakle, rangira dio prevara visoko, ali njegove odluke pri
+podrazumijevanom pragu ne odgovaraju rijetkoj klasi.
+\referencaKod{2.2-B Priprema ulaza i osnovni model}
+
+\subsubsection*{Podešavanje hiperparametara}
+\texttt{GridSearchCV} sa stratifikovanom 5-strukom unakrsnom validacijom na
+trening dijelu pretražuje $C\in\{0{,}1;\,1;\,10\}$ i
+$\gamma\in\{\texttt{scale};\,0{,}01;\,0{,}1\}$. Za nebalansirani skup
+dodatno isprobavamo \texttt{class\_weight=None} i
+\texttt{class\_weight='balanced'}. To daje 9 kombinacija, odnosno 45
+treniranja, za balansirani skup i 18 kombinacija, odnosno 90 treniranja,
+za nebalansirani skup. Kombinaciju biramo po srednjoj CV AP; ROC AUC
+prikazujemo kao dodatnu mjeru.
+
+\begin{table}[H]\centering\small
+\caption{Izabrane postavke SVM-a i rezultati pretrage}\label{tab:svm-parametri}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Ylccrrrr@{}}\toprule
+Skup & $C$ & $\gamma$ & Težine klasa & CV AP & Std.\ AP & CV ROC AUC
+& Trening AP \\ \midrule
+Balansirani & 10 & \texttt{scale} & nema
+& 0,976 & 0,005 & 0,977 & 1,000 \\
+Nebalansirani & 1 & 0,01 & nema
+& 0,501 & 0,124 & 0,905 & 0,820 \\
+\bottomrule\end{tabularx}\end{table}
+
+Na nebalansiranom skupu pretraga ne bira ponderisanje klasa; unutar ispitane
+mreže kombinacija bez dodatnih težina daje najveću AP. CV AP je veća nego
+kod osnovnog modela (0,501 prema 0,455), ali je standardna devijacija
+0,124, a AP na trening preklopima iznosi 0,820. Ova razlika ukazuje na
+nestabilnije prilagođavanje rijetkoj klasi. Na balansiranom skupu izabrani
+model ima CV AP 0,976; AP na trening preklopima je 1,000, ali je rezultat
+unakrsne validacije blizu maksimuma.
+
+Slika~\ref{fig:svm-tuning} prikazuje CV AP za ispitane vrijednosti $C$ i
+$\gamma$. Za nebalansirani skup prikazana je najbolja vrijednost između
+dvije opcije težina klasa. Rezultati predstavljaju najbolju kombinaciju
+unutar ispitane mreže, a ne dokaz globalno optimalnih hiperparametara.
+
+\begin{figure}[H]\centering
+\includegraphics[width=.9\linewidth,height=.28\textheight,keepaspectratio]{slike/svm_rbf_tuning.png}
+\caption{Srednja CV AP u zavisnosti od $C$ i $\gamma$.}\label{fig:svm-tuning}
+\end{figure}
+\referencaKod{2.2-C Podešavanje hiperparametara}
+
+\subsubsection*{Izbor praga i konačna procjena}
+SVC vraća potpisani skor odluke, a ne vjerovatnoću, jer je
+\texttt{probability=False}. Za podešeni model prag biramo na validacijskom
+dijelu tako da maksimizira F1; osnovni model zadržava podrazumijevani prag
+nula. Pragovi podešenih modela su 0,189 za balansirani i $-0,973$ za
+nebalansirani skup. Negativan prag nije negativna vjerovatnoća: on samo
+pomjera granicu odluke prema predviđanju klase prevare.
+
+\begin{table}[H]\centering\small
+\caption{Konfuzijske matrice podešenih i osnovnih modela na testnom skupu}
+\label{tab:svm-konfuzijske}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llrrrr@{}}\toprule
+Skup & Model i prag & TN & FP & FN & TP \\ \midrule
+Balansirani & Osnovni, 0 & 1\,401 & 101 & 101 & 1\,400 \\
+Balansirani & Podešeni, 0,189 & 1\,451 & 51 & 93 & 1\,408 \\ \midrule
+Nebalansirani & Osnovni, 0 & 2\,983 & 0 & 17 & 0 \\
+Nebalansirani & Podešeni, $-0,973$ & 2\,975 & 8 & 11 & 6 \\
+\bottomrule\end{tabular}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Testne metrike osnovnog i podešenog SVM-a}\label{tab:svm-test}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}\toprule
+Skup & Model & Tačn. & Osj. & Spec. & Prec. & F1 & Kappa & ROC AUC & AP \\ \midrule
+Balansirani & Osnovni & 0,933 & 0,933 & 0,933 & 0,933 & 0,933 & 0,865 & 0,977 & 0,979 \\
+Balansirani & Podešeni & 0,952 & 0,938 & 0,966 & 0,965 & 0,951 & 0,904 & 0,984 & 0,985 \\ \midrule
+Nebalansirani & Osnovni & 0,994 & 0,000 & 1,000 & 0,000 & 0,000 & 0,000 & 0,812 & 0,412 \\
+Nebalansirani & Podešeni & 0,994 & 0,353 & 0,997 & 0,429 & 0,387 & 0,384 & 0,851 & 0,271 \\
+\bottomrule\end{tabular}\end{table}
+
+Na balansiranom testnom skupu podešavanje podiže F1 sa 0,933 na 0,951 i
+kappa statistiku sa 0,865 na 0,904. Broj lažno pozitivnih predikcija
+smanjuje se sa 101 na 51, a broj propuštenih prevara sa 101 na 93.
+Podešeni model na nebalansiranom testu otkriva 6 od 17 prevara
+(osjetljivost 0,353), uz 8 lažno pozitivnih alarma i preciznost 0,429.
+Osnovni model ne otkriva nijednu prevaru.
+
+Tačnost nebalansiranog modela od 0,994 gotovo je jednaka tačnosti trivijalnog
+modela koji sve transakcije označava kao legitimne. Zato su osjetljivost,
+preciznost, F1, AP i konfuzijska matrica informativniji. ROC AUC podešenog
+modela raste sa 0,812 na 0,851, dok AP na testu pada sa 0,412 na 0,271,
+iako je CV AP porasla. ROC AUC mjeri rangiranje kroz sve pozitivno-negativne
+parove, dok AP više zavisi od toga koliko se prevare nalaze pri vrhu
+rangiranja; dvije mjere zato mogu pokazati različit smjer promjene.
+Na testu ima samo 17 prevara, pa jedna transakcija mijenja osjetljivost za
+oko 5,9 procentnih poena. Testne rezultate nebalansiranog skupa zato
+tumačimo zajedno s varijabilnošću unakrsne validacije.
+
+\begin{figure}[H]\centering
+\includegraphics[width=.9\linewidth,height=.27\textheight,keepaspectratio]{slike/svm_rbf_konfuzijske_matrice.png}
+\caption{Konfuzijske matrice podešenih modela na testnom skupu uz prag izabran na validaciji.}\label{fig:svm-matrice}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.28\textheight,keepaspectratio]{slike/svm_rbf_roc_pr.png}
+\caption{ROC i precision--recall krive podešenih modela na testnim skupovima. Isprekidane horizontalne linije na precision--recall grafiku označavaju udio prevara.}\label{fig:svm-roc-pr}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.9\linewidth,height=.25\textheight,keepaspectratio]{slike/svm_rbf_pragovi_validacija.png}
+\caption{F1 u zavisnosti od praga SVM skora na validacijskim dijelovima; vertikalna linija označava izabrani prag.}\label{fig:svm-pragovi}
+\end{figure}
+\referencaKod{2.2-D Izbor praga i konačna procjena}
+
+\subsubsection*{Zaključak}
+Na balansiranom skupu RBF SVM postiže visoke rezultate i na unakrsnoj
+validaciji i na testu. Na nebalansiranom skupu izbor praga omogućava
+otkrivanje dijela prevara koje osnovni model propušta, ali rezultat na
+testu ostaje ograničen malim brojem primjera klase 1. U poređenju na istom
+nebalansiranom testu, podešeni SVM ima F1 0,387, blizu MLP-ovih 0,400 i
+iznad logističke regresije s 0,230. SVM-ova osjetljivost 0,353 jednaka je
+MLP-ovoj, ali su mu preciznost (0,429), ROC AUC (0,851) i AP (0,271) niži
+od MLP-ovih (0,462, 0,876 i 0,296). U odnosu na logističku regresiju SVM
+ima veću preciznost, ali manju osjetljivost i ROC AUC. Rezultati pokazuju
+da zakrivljena granica može pomoći pri klasifikaciji, ali ne uklanja
+posljedice rijetke klase niti daje najbolje rangiranje u svakoj mjeri.
+
+CV vrijednosti u tabelama~\ref{tab:svm-osnovni} i
+\ref{tab:svm-parametri} računaju se na trening dijelu (60\,\%), dok su
+CV sažeci u drugim poglavljima računati na razvojnom dijelu (80\,\%).
+Zbog toga CV rezultate algoritama ne poredimo direktno; završno poređenje
+zasnivamo na zajedničkom testnom dijelu.
+\referencaKod{2.2-E Zaključak}
