@@ -1,0 +1,185 @@
+\clearpage
+\subsection{Poređenje modela i izgradnja ansambl klasifikatora}\label{sec:ansambl}
+\textbf{Grupni rad.} Svi članovi tima.
+
+U ovom odjeljku objedinjujemo svih pet podešenih klasifikacijskih modela iz
+odjeljka~2.2 (\textbf{Stablo odlučivanja}, \textbf{Logistička regresija},
+\textbf{SVM s RBF jezgrom}, \textbf{k-NN} i \textbf{Višeslojni perceptron}),
+ocjenjujemo ih na potpuno istoj stratifikovanoj podjeli 60\,:\,20\,:\,20 (seed
+42) nad oba pripremljena skupa, analiziramo razloge razlika po metrikama te
+iterativno gradimo i validiramo \textbf{ansambl klasifikator} u obliku
+cjelovitog \texttt{Pipeline} toka.
+
+\subsubsection*{Uporedna evaluacija svih pet modela na zajedničkoj podjeli}
+Svaki bazni model zadržava vlastitu optimalnu pripremu, strategiju balansiranja
+i podešene hiperparametre iz 2.2 upakovane u svoj \texttt{Pipeline} (odnosno
+\texttt{imblearn} \texttt{Pipeline} za modele s uzorkovanjem). Radi poštene
+usporedbe (posebno za Stablo odlučivanja koje je u 2.2 koristilo 70\,:\,30
+podjelu), sve modele treniramo na istom trening dijelu (60\,\%), biramo prag
+odluke maksimizacijom F1 na istom validacijskom dijelu (20\,\%) i procjenjujemo
+na istom testnom dijelu (20\,\%). Za SVM koristimo
+\texttt{CalibratedClassifierCV(..., ensemble=False)} radi dobijanja
+kalibrisanih vjerovatnoća za meko glasanje i stacking.
+
+\begin{table}[H]\centering\small
+\caption{Poređenje svih pet podešenih baznih modela na zajedničkom testnom skupu}\label{tab:ansambl-bazni}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrrrr@{}}\toprule
+Model & FP & FN & TP & Tačn. & Osjetlj. & Specif. & Precizn. & F1 & ROC AUC & AP \\ \midrule
+\multicolumn{11}{@{}l}{\emph{Balansirani skup (3\,003 transakcije, 1\,501 prevara)}} \\
+Stablo odlučivanja & 50 & 28 & 1\,473 & 0,974 & \textbf{0,981} & 0,967 & 0,967 & 0,974 & 0,981 & 0,968 \\
+Logistička regresija & 101 & 104 & 1\,397 & 0,932 & 0,931 & 0,933 & 0,933 & 0,932 & 0,981 & 0,977 \\
+SVM (RBF) & 64 & 84 & 1\,417 & 0,951 & 0,944 & 0,957 & 0,957 & 0,950 & 0,984 & 0,985 \\
+k-NN & 145 & 113 & 1\,388 & 0,914 & 0,925 & 0,903 & 0,905 & 0,915 & 0,972 & 0,973 \\
+Višeslojni perceptron & 41 & 36 & 1\,465 & \textbf{0,974} & 0,976 & \textbf{0,973} & \textbf{0,973} & \textbf{0,974} & \textbf{0,997} & \textbf{0,997} \\ \midrule
+\multicolumn{11}{@{}l}{\emph{Nebalansirani skup (3\,000 transakcija, 17 prevara)}} \\
+Stablo odlučivanja & 6 & 9 & 8 & \textbf{0,995} & \textbf{0,471} & 0,998 & \textbf{0,571} & \textbf{0,516} & 0,653 & 0,246 \\
+Logistička regresija & 37 & 10 & 7 & 0,984 & 0,412 & 0,988 & 0,159 & 0,230 & \textbf{0,918} & 0,167 \\
+SVM (RBF) & 8 & 11 & 6 & 0,994 & 0,353 & 0,997 & 0,429 & 0,387 & 0,850 & 0,271 \\
+k-NN & 4 & 13 & 4 & 0,994 & 0,235 & \textbf{0,999} & 0,500 & 0,320 & 0,851 & \textbf{0,383} \\
+Višeslojni perceptron & 7 & 11 & 6 & 0,994 & 0,353 & 0,998 & 0,462 & 0,400 & 0,876 & 0,296 \\
+\bottomrule\end{tabular*}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.29\textheight,keepaspectratio]{slike/ansambl_poredenje_baznih.png}
+\caption{Poređenje F1, ROC AUC i AP svih pet podešenih baznih modela na zajedničkom testnom skupu.}\label{fig:ansambl-bazni}
+\end{figure}
+\referencaKod{2.3-A Uporedna evaluacija svih pet podešenih modela na zajedničkoj podjeli}
+
+\subsubsection*{Diskusija performansi i raznovrsnosti modela}
+Tabela~\ref{tab:ansambl-bazni} pokazuje zašto nijedan pojedinačni algoritam ne
+dominira u svim metrikama, naročito na nebalansiranom skupu:
+
+\begin{itemize}
+\item \textbf{Višeslojni perceptron (MLP)} postiže najujednačenije ukupne
+rezultate na balansiranom skupu (F1 0,974, ROC AUC i AP 0,997) jer skriveni
+slojevi uče glatke nelinearne kombinacije iznosa, sata i vrste kupovine. Na
+nebalansiranom skupu zadržava visok ROC AUC (0,876) i drugi najbolji F1 (0,400).
+\item \textbf{Stablo odlučivanja} na oba skupa postiže vrlo visok F1 (0,974 na
+balansiranom; 0,516 na nebalansiranom uz 8 od 17 otkrivenih prevara) jer
+direktno izdvaja oštra pravila nad iznosom i noćnim satima. Međutim, plitko
+stablo (\texttt{max\_depth=5}) daje grube stepeničaste vjerovatnoće, pa na
+nebalansiranom skupu ima najslabiji globalni poredak (ROC AUC 0,653, AP 0,246).
+\item \textbf{Logistička regresija} na nebalansiranom skupu ostvaruje najveći
+pojedinačni ROC AUC (0,918) zahvaljujući glatkoj linearnoj skali i
+diskretizaciji iznosa, ali bez interakcija među atributima stvara mnogo lažnih
+uzbuna (37 FP, preciznost 0,159, F1 0,230).
+\item \textbf{SVM s RBF jezgrom} daje uravnoteženu zakrivljenu granicu između
+logističke regresije i MLP-a (balansirani F1 0,950, AP 0,985; nebalansirani F1
+0,387, ROC AUC 0,850).
+\item \textbf{k-NN} na nebalansiranom skupu postiže najveći pojedinačni testni
+AP (0,383) i visoku preciznost (0,500), jer lokalno susjedstvo uz Manhattan
+udaljenost i RUS 1:10 precizno rangira najizrazitije prevare, ali ima nižu
+osjetljivost (0,235) zbog rijetkih primjera klase 1.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.92\linewidth,height=.28\textheight,keepaspectratio]{slike/ansambl_korelacije.png}
+\caption{Pearsonova korelacija procijenjenih vjerovatnoća pet baznih modela na validacijskom dijelu.}\label{fig:ansambl-korelacije}
+\end{figure}
+
+Na nebalansiranom skupu korelacije procijenjenih vjerovatnoća između modela
+iznose od samo 0,28 (Stablo -- Logistička regresija) do 0,70 (SVM -- MLP).
+Različite porodice modela prave raznovrsne greške, što predstavlja ključni
+preduslov da ansambl poboljša generalizaciju.
+\referencaKod{2.3-B Analiza performansi pojedinačnih modela i raznovrsnosti predikcija}
+
+\subsubsection*{Iterativna izgradnja i izbor ansambl modela}
+Ansambl gradimo iterativno, birajući najbolju arhitekturu isključivo prema
+validacijskom AP-u (bez uvida u testni skup):
+\begin{enumerate}
+\item \textbf{Iteracija 1 (\texttt{VotingClassifier}, jednake težine):} poredimo
+tvrdo glasanje (\texttt{hard}) i meko glasanje (\texttt{soft}) svih pet modela.
+\item \textbf{Iteracija 2 (težinsko meko glasanje i izbor podskupa):} uvodimo
+težine proporcionalne validacijskom AP-u te poredimo svih pet modela s užim
+podskupom najjačih nelinearnih modela (\texttt{DT + MLP + SVM}).
+\item \textbf{Iteracija 3 (\texttt{StackingClassifier}):} bazne pipeline-e
+kombinujemo meta-klasifikatorom \texttt{LogisticRegression} učenim na 5-strukim
+out-of-fold predikcijama trening dijela ($C\in\{0{,}1;\,1\}$), za svih pet i za
+tri najjača modela.
+\item \textbf{Iteracija 4 (izbor praga odluke):} na validacijskom dijelu biramo
+prag koji maksimizira F1.
+\end{enumerate}
+
+\begin{table}[H]\centering\small
+\caption{Iterativno poređenje ansambl kandidata na validacijskom dijelu}\label{tab:ansambl-iteracije}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}cYrrrr@{}}\toprule
+Iter. & Ansambl & Prag & Val AP & Val ROC AUC & Val F1 \\ \midrule
+\multicolumn{6}{@{}l}{\emph{Balansirani skup}} \\
+1a & Hard Voting (svih 5) & -- & -- & -- & 0,970 \\
+1b & Soft Voting (svih 5, jednako) & 0,533 & 0,995 & 0,995 & 0,975 \\
+2a & Soft Voting (svih 5, težinski) & 0,526 & 0,995 & 0,995 & 0,975 \\
+2b & Soft Voting (DT+MLP+SVM, težinski) & 0,495 & 0,996 & 0,997 & 0,978 \\
+3a & Stacking (svih 5, LR $C=1$) & 0,615 & 0,996 & 0,996 & 0,979 \\
+3b & Stacking (svih 5, LR $C=0{,}1$) & 0,443 & 0,996 & 0,996 & 0,978 \\
+3c & \textbf{Stacking (DT+MLP+SVM, LR $C=1$)} & 0,707 & \textbf{0,997} & \textbf{0,997} & \textbf{0,980} \\ \midrule
+\multicolumn{6}{@{}l}{\emph{Nebalansirani skup}} \\
+1a & Hard Voting (svih 5) & -- & -- & -- & 0,462 \\
+1b & Soft Voting (svih 5, jednako) & 0,352 & 0,658 & 0,946 & 0,750 \\
+2a & \textbf{Soft Voting (svih 5, težinski)} & 0,332 & \textbf{0,691} & \textbf{0,950} & \textbf{0,765} \\
+2b & Soft Voting (DT+MLP+SVM, težinski) & 0,356 & 0,685 & 0,932 & 0,765 \\
+3a & Stacking (svih 5, LR $C=1$) & 0,175 & 0,686 & 0,949 & 0,750 \\
+3b & Stacking (svih 5, LR $C=0{,}1$) & 0,058 & 0,678 & 0,949 & 0,750 \\
+3c & Stacking (DT+MLP+SVM, LR $C=1$) & 0,196 & 0,683 & 0,933 & 0,733 \\
+\bottomrule\end{tabularx}\end{table}
+
+Na \textbf{balansiranom skupu} pobjeđuje \textbf{\texttt{Stacking (DT+MLP+SVM,
+LR C=1)}} (validacijski AP 0,997, F1 0,980): uz 9\,006 trening transakcija
+meta-klasifikator pouzdano uči težine (\texttt{MLP}: 4,774; \texttt{Stablo}:
+3,277; \texttt{SVM}: 1,381) bez šuma slabijih modela. Na \textbf{nebalansiranom
+skupu} pobjeđuje \textbf{\texttt{Soft Voting (svih 5, težinski)}} (validacijski
+AP 0,691 prema najboljem pojedinačnom 0,644; F1 0,765): uz samo 53 prevare u
+treningu jednostavnije težinsko usrednjavanje vjerovatnoća svih pet raznovrsnih
+porodica izbjegava preprilagođavanje meta-modela, dok \texttt{Hard Voting}
+zaostaje (F1 0,462) jer ne koristi kontinuirane vjerovatnoće.
+\referencaKod{2.3-C Iterativna izgradnja i odabir ansambl modela}
+
+\subsubsection*{Validacija predloženog ansambla}
+Izabrane ansamble validiramo stratifikovanom 5-strukom unakrsnom validacijom na
+razvojnom dijelu (80\,\%, bez curenja podataka) i konačnom procjenom na
+zadržanom testnom skupu (20\,\%).
+
+\begin{table}[H]\centering\small
+\caption{Validacija izabranih ansambla: 5-struka CV na razvojnom dijelu i konačni test}\label{tab:ansambl-validacija}
+\begin{tabularx}{\linewidth}{@{}Ycccccc@{}}\toprule
+& \multicolumn{3}{c}{Balansirani (\texttt{Stacking 3})} & \multicolumn{3}{c}{Nebalansirani (\texttt{Soft Voting 5})} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Metrika & CV (5 foldova) & Test & Naj. bazni & CV (5 foldova) & Test & Naj. bazni \\ \midrule
+Tačnost & 0,974 $\pm$ 0,003 & \textbf{0,982} & 0,974 & 0,996 $\pm$ 0,001 & 0,994 & 0,995 \\
+Osjetljivost & 0,967 $\pm$ 0,004 & 0,979 & 0,981 & 0,671 $\pm$ 0,148 & \textbf{0,471} & 0,471 \\
+Specifičnost & 0,981 $\pm$ 0,002 & \textbf{0,985} & 0,973 & 0,998 $\pm$ 0,001 & 0,997 & 0,999 \\
+Preciznost & 0,980 $\pm$ 0,002 & \textbf{0,985} & 0,973 & 0,616 $\pm$ 0,099 & 0,471 & 0,571 \\
+F1 & 0,974 $\pm$ 0,003 & \textbf{0,982} & 0,974 & 0,641 $\pm$ 0,119 & 0,471 & 0,516 \\
+Kappa & 0,948 $\pm$ 0,005 & \textbf{0,965} & 0,949 & 0,639 $\pm$ 0,120 & 0,468 & 0,514 \\
+ROC AUC & 0,995 $\pm$ 0,001 & \textbf{0,997} & 0,997 & 0,953 $\pm$ 0,023 & 0,867 & 0,918 \\
+AP & 0,995 $\pm$ 0,001 & \textbf{0,997} & 0,997 & 0,661 $\pm$ 0,206 & \textbf{0,458} & 0,383 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.88\linewidth,height=.26\textheight,keepaspectratio]{slike/ansambl_konfuzijske_matrice.png}
+\caption{Konfuzijske matrice izabranih ansambla na testnom skupu uz prag izabran na validaciji.}\label{fig:ansambl-konfuzijske}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.48\textheight,keepaspectratio]{slike/ansambl_roc_pr.png}
+\caption{Poređenje ROC i precision--recall kriva izabranog ansambla i svih pet baznih modela na testnom skupu (gore: balansirani; dolje: nebalansirani).}\label{fig:ansambl-roc-pr}
+\end{figure}
+
+Rezultati potvrđuju korist ansambliranja na oba skupa:
+\begin{itemize}
+\item Na \textbf{balansiranom testu} \texttt{Stacking (DT+MLP+SVM, LR C=1)}
+podiže F1 sa 0,974 na \textbf{0,982} i kappa sa 0,949 na \textbf{0,965}, te
+smanjuje ukupan broj grešaka sa 77 (MLP) i 78 (Stablo) na samo \textbf{53}
+(22 FP i 31 FN od 3\,003 transakcije --- pad broja grešaka za oko 31\,\%).
+\item Na \textbf{nebalansiranom skupu} \texttt{Soft Voting (svih 5, težinski)}
+u 5-strukoj unakrsnoj validaciji ostvaruje \textbf{CV F1 0,641 $\pm$ 0,119},
+\textbf{CV ROC AUC 0,953 $\pm$ 0,023} i \textbf{CV AP 0,661 $\pm$ 0,206} ---
+osjetno iznad pojedinačnih modela. Na testu postiže \textbf{najveći AP
+(0,458)}, nadmašujući svaki pojedinačni model (k-NN 0,383, MLP 0,296, SVM
+0,271, Stablo 0,246, LR 0,167), otkriva 8 od 17 prevara (osjetljivost 0,471,
+izjednačeno na prvom mjestu sa Stablom) i pritom podiže ROC AUC sa 0,653 (Stablo)
+na 0,867.
+\end{itemize}
+\referencaKod{2.3-D Validacija predloženog ansambla (unakrsna validacija i testni skup)}
