@@ -1,0 +1,315 @@
+\clearpage
+\subsection{Metoda k najbližih susjeda (k-NN)}\label{sec:knn}
+\textbf{Odgovorni član.} \ClanCetiri.
+
+Metoda $k$ najbližih susjeda (\texttt{KNeighborsClassifier}) je neparametarski
+algoritam lijenog učenja (\emph{lazy learning}): tokom treninga ne uči
+eksplicitne parametre granice odluke, već pamti pripremljene trening primjere.
+Za svaku novu transakciju $\mathbf{x}$ pronalazi $k$ najbližih trening primjera
+prema odabranoj metrici udaljenosti --- Euklidskoj ($L_2$), Manhattan ($L_1$)
+ili kosinusnoj --- te procjenjuje vjerovatnoću prevare kao udio prevarnih
+susjeda (\texttt{weights='uniform'}) ili težinski udio obrnuto proporcionalan
+udaljenosti (\texttt{weights='distance'}). Kao kod logističke regresije, SVM-a
+i višeslojnog perceptrona, model gradimo nad oba pripremljena skupa iz
+odjeljka~\ref{sec:priprema} i rezultate poredimo. Imputacija, kodiranje,
+skaliranje i uzorkovanje čine korake \texttt{imblearn} \texttt{Pipeline}
+objekta i prilagođavaju se isključivo trening dijelu, odnosno trening preklopu
+pri unakrsnoj validaciji.
+
+\subsubsection*{Podjela skupa podataka}
+Koristimo istu podjelu kao logistička regresija, SVM i višeslojni perceptron:
+svaki skup dijelimo stratifikovano u omjeru 60\,:\,20\,:\,20 (seed 42). Isti
+postupak daje identične trening, validacijske i testne transakcije, pa su
+rezultati modela direktno uporedivi. Trening dio služi za učenje, izbor ulaza i
+unakrsnu validaciju pri podešavanju, validacijski za izbor praga odluke, a
+testni dio koristimo samo jednom, za konačnu procjenu. Osnovni model i metode
+balansiranja dodatno procjenjujemo stratifikovanom 5-strukom unakrsnom
+validacijom na razvojnom dijelu (trening\,+\,validacija, 80\,\%).
+
+\begin{table}[H]\centering\small
+\caption{Podjela skupova za metodu $k$ najbližih susjeda}\label{tab:knn-podjela}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}\toprule
+Skup i dio & Redovi & Legitimne & Prevare & Udio prevara (\%) \\ \midrule
+Balansirani -- trening & 9\,006 & 4\,503 & 4\,503 & 50,00 \\
+Balansirani -- validacija & 3\,003 & 1\,501 & 1\,502 & 50,02 \\
+Balansirani -- test & 3\,003 & 1\,502 & 1\,501 & 49,98 \\ \midrule
+Nebalansirani -- trening & 9\,000 & 8\,947 & 53 & 0,59 \\
+Nebalansirani -- validacija & 3\,000 & 2\,983 & 17 & 0,57 \\
+Nebalansirani -- test & 3\,000 & 2\,983 & 17 & 0,57 \\
+\bottomrule\end{tabularx}\end{table}
+\referencaKod{2.2-A Podjela na trening, validacijski i testni skup}
+
+\subsubsection*{Dodatna analiza i priprema za metodu k najbližih susjeda}
+Na trening dijelu provjeravamo dvije osobine ulaza presudne za algoritme
+zasnovane na udaljenostima.
+
+\textbf{Skala numeričkih ulaza.} Kako k-NN direktno računa udaljenost između
+vektora obilježja, ulazi velikog raspona na treningu (\texttt{distance\_km} sa
+std.\ dev.\ oko 29, \texttt{age\_years} oko 17 i \texttt{long} oko 14) bez
+skaliranja potpuno potiskuju ulaze malog raspona poput cikličnog zapisa sata
+(std.\ dev.\ oko 0,6--0,7) ili \texttt{amt\_log1p} (1,3--1,8). Zato poredimo
+\texttt{StandardScaler}, \texttt{MinMaxScaler} i varijantu bez skaliranja.
+
+\textbf{Prokletstvo dimenzionalnosti.} U visokodimenzionalnom prostoru
+udaljenosti između tačaka postaju sličnije, a stotine rijetkih binarnih kolona
+za trgovca (\texttt{merchant}), zanimanje (\texttt{job}) i saveznu državu
+(\texttt{state}) unose šum u definiciju lokalnog susjedstva. Svi ulazi iz
+pripreme daju 399 kolona na balansiranom i 333 na nebalansiranom treningu.
+Lokaciju korisnika već opisuju koordinate, populacija grada i udaljenost, pa
+poredimo varijante bez trgovca i zanimanja (77 i 76 kolona) te bez savezne
+države (26 kolona).
+
+O pripremi odlučuje 5-struka stratifikovana unakrsna validacija na trening
+dijelu uz podrazumijevani k-NN ($k=5$, Euklidska udaljenost, ujednačene težine).
+Kriterij je prosječna preciznost (AP), koja ne zavisi od praga i direktno mjeri
+rangiranje prevara.
+
+\begin{table}[H]\centering\small
+\caption{Izbor ulaza i skaliranja za k-NN: 5-struka CV na trening dijelu}\label{tab:knn-ulazi}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}\toprule
+& \multicolumn{2}{c}{Kolone} & \multicolumn{2}{c}{CV AP} & CV ROC AUC \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-6}
+Ulazi & Bal. & Nebal. & Bal. & Nebal. & Nebal. \\ \midrule
+Svi ulazi iz pripreme & 399 & 333 & 0,904 & 0,088 & 0,644 \\
+Bez trgovca i zanimanja & 77 & 76 & 0,904 & 0,064 & 0,663 \\
+Bez trgovca, zanimanja i države (Standard) & 26 & 26 & 0,908 & 0,136 & 0,700 \\
+Bez trgovca, zanimanja i države (MinMax) & 26 & 26 & 0,897 & 0,140 & 0,647 \\
+Isto, bez skaliranja & 26 & 26 & 0,633 & 0,006 & 0,509 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.26\textheight,keepaspectratio]{slike/knn_ulazi.png}
+\caption{CV AP varijanti ulaza i skaliranja za k-NN (srednja vrijednost i std.\ dev.\ pet preklopa); obojena je izabrana varijanta.}\label{fig:knn-ulazi}
+\end{figure}
+
+Bez skaliranja CV AP dramatično pada: sa 0,908 na 0,633 na balansiranom i sa
+0,136 na 0,006 (praktično slučajno rangiranje, ROC AUC 0,509) na nebalansiranom
+skupu. Izostavljanje trgovca, zanimanja i države smanjuje broj kolona na 26 i
+podiže CV AP na oba skupa (na nebalansiranom sa 0,088 na 0,136, uz rast ROC AUC
+sa 0,644 na 0,700). \texttt{StandardScaler} daje najveći prosječni CV AP i
+bolji ROC AUC od \texttt{MinMaxScaler}-a. Kao pripremu specifičnu za k-NN zato
+koristimo deset standardizovanih numeričkih ulaza, vrstu kupovine i spol.
+\referencaKod{2.2-B Dodatna analiza i priprema za metodu k najbližih susjeda}
+
+\subsubsection*{Osnovni model, metrike i unakrsna validacija}
+Osnovni model koristi podrazumijevane postavke: $k=5$ susjeda, ujednačene
+težine (\texttt{uniform}), Euklidsku udaljenost ($p=2$) i prag 0,5. Iz
+konfuzijske matrice računamo tačnost, osjetljivost $TP/(TP+FN)$, specifičnost
+$TN/(TN+FP)$, preciznost $TP/(TP+FP)$, F1 i Cohenovu kappa statistiku, a
+dodajemo ROC AUC i AP. Zbog malog broja prevara na validacijskom dijelu
+nebalansiranog skupa (17), osnovni model procjenjujemo 5-strukom stratifikovanom
+unakrsnom validacijom na razvojnom dijelu (80\,\%).
+
+\begin{table}[H]\centering\small
+\caption{Osnovni k-NN model: 5-struka unakrsna validacija (sredina $\pm$ std.\ dev.)}\label{tab:knn-osnovni}
+\begin{tabular}{@{}lcc@{}}\toprule
+Metrika & Balansirani & Nebalansirani \\ \midrule
+Tačnost & 0,874 $\pm$ 0,002 & 0,994 $\pm$ 0,000 \\
+Osjetljivost & 0,900 $\pm$ 0,006 & 0,043 $\pm$ 0,039 \\
+Specifičnost & 0,847 $\pm$ 0,010 & 1,000 $\pm$ 0,000 \\
+Preciznost & 0,855 $\pm$ 0,007 & 0,600 $\pm$ 0,548 \\
+F1 & 0,877 $\pm$ 0,001 & 0,080 $\pm$ 0,073 \\
+Kappa & 0,747 $\pm$ 0,004 & 0,080 $\pm$ 0,073 \\
+ROC AUC & 0,935 $\pm$ 0,002 & 0,672 $\pm$ 0,088 \\
+AP & 0,918 $\pm$ 0,005 & 0,136 $\pm$ 0,084 \\
+\bottomrule\end{tabular}\end{table}
+
+Na balansiranom skupu osnovni model postiže F1 0,877, kappa 0,747 i ROC AUC
+0,935 uz malu varijabilnost preklopa. Na nebalansiranom skupu javlja se snažan
+paradoks tačnosti: tačnost od 0,994 jednaka je trivijalnom modelu, dok
+osjetljivost iznosi tek 0,043 (F1 i kappa 0,080). Uz omjer klasa 1:171 i samo
+pet susjeda, većina najbližih tačaka gotovo je uvijek legitimna, pa većinsko
+glasanje rijetko dostiže tri prevarna susjeda. Zbog malog $k$, procjene
+vjerovatnoće poprimaju tek šest diskretnih vrijednosti, što ograničava i ROC
+AUC (0,672) i AP (0,136).
+\referencaKod{2.2-C Osnovni model i metrike}
+
+\subsubsection*{Uticaj nebalansiranosti, oversampling i undersampling}
+Poređenje osnovnog modela u tabeli~\ref{tab:knn-osnovni} pokazuje koliko jako
+nebalansiranost (0,58\,\% prevara) pogađa lokalno glasanje susjeda. Na
+nebalansiranom razvojnom dijelu poredimo slučajni undersampling (RUS), slučajni
+oversampling (ROS) i SMOTE pri omjerima 1:10, 1:2 i 1:1. Svaku metodu
+primjenjujemo isključivo na trening preklop unutar \texttt{imblearn}
+pipeline-a, dok validacijski preklop zadržava stvarni udio prevara. Metodu
+biramo po srednjoj F1-mjeri pri pragu 0,5.
+
+\begin{table}[H]\centering\small
+\caption{Metode balansiranja za k-NN na nebalansiranom razvojnom dijelu (sredina 5-struke CV, prag 0,5)}\label{tab:knn-balansiranje}
+\begin{tabular}{@{}llrrrr@{}}\toprule
+Metoda & Omjer & Osjetljivost & Preciznost & F1 & AP \\ \midrule
+Bez balansiranja & -- & 0,043 & 0,600 & 0,080 & 0,136 \\ \midrule
+RUS & 1:10 & 0,429 & 0,260 & \textbf{0,321} & \textbf{0,235} \\
+ & 1:2 & 0,814 & 0,055 & 0,103 & 0,179 \\
+ & 1:1 & 0,857 & 0,027 & 0,051 & 0,113 \\ \midrule
+ROS & 1:10 & 0,300 & 0,168 & 0,215 & 0,102 \\
+ & 1:2 & 0,300 & 0,168 & 0,215 & 0,102 \\
+ & 1:1 & 0,300 & 0,168 & 0,215 & 0,102 \\ \midrule
+SMOTE & 1:10 & 0,386 & 0,121 & 0,183 & 0,110 \\
+ & 1:2 & 0,471 & 0,095 & 0,158 & 0,083 \\
+ & 1:1 & 0,471 & 0,090 & 0,151 & 0,076 \\
+\bottomrule\end{tabular}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.26\textheight,keepaspectratio]{slike/knn_balansiranje.png}
+\caption{F1 i AP metoda balansiranja za k-NN u zavisnosti od omjera nakon uzorkovanja.}\label{fig:knn-balansiranje}
+\end{figure}
+
+Najbolje rezultate daje \textbf{RUS uz omjer 1:10}: F1 raste četverostruko (sa
+0,080 na 0,321), AP sa 0,136 na 0,235, a ROC AUC sa 0,672 na 0,872. Blago
+poduzorkovanje većinske klase smanjuje gustinu legitimnih tačaka oko stvarnih
+prevara bez agresivnog gubitka preciznosti kakav se javlja pri 1:2 i 1:1.
+Zanimljivo ponašanje specifično za k-NN vidljivo je kod ROS-a: sva tri omjera
+daju identične metrike (F1 0,215, AP 0,102). Razlog je to što ROS samo kopira
+iste prevarne tačke na istim koordinatama (udaljenost 0): već pri omjeru 1:10
+svaka prevara ima oko 16 kopija, pa čim je jedna prevara dovoljno blizu, njene
+kopije odmah popune svih $k=5$ susjeda i dodatno ponavljanje više ne mijenja
+susjedstvo. SMOTE podiže osjetljivost (0,39--0,47), ali snižava preciznost i AP
+jer interpolira one-hot kolone kategorija u nerealne ne-binarne vrijednosti. Za
+nebalansirani skup zato koristimo RUS, a omjer dodatno podešavamo s
+hiperparametrima.
+\referencaKod{2.2-D Uticaj nebalansiranosti, oversampling i undersampling}
+
+\subsubsection*{Podešavanje hiperparametara i praga odluke}
+\texttt{GridSearchCV} sa stratifikovanom 5-strukom unakrsnom validacijom na
+trening dijelu pretražuje vrijednosti iz tabele~\ref{tab:knn-mreza}. To je 48
+kombinacija (240 treniranja) za balansirani i 144 kombinacije (720 treniranja)
+za nebalansirani skup. Model biramo po CV AP, a zatim na validacijskom dijelu
+biramo prag koji maksimizira F1.
+
+\begin{table}[H]\centering\small
+\caption{Pretražene vrijednosti hiperparametara za k-NN}\label{tab:knn-mreza}
+\begin{tabularx}{\linewidth}{@{}p{.3\linewidth}p{.33\linewidth}Y@{}}\toprule
+Parametar & Vrijednosti & Uloga \\ \midrule
+\texttt{n\_neighbors} ($k$) & 1, 3, 5, 7, 11, 15, 21, 31 & broj susjeda u glasanju \\
+\texttt{weights} & \texttt{uniform}, \texttt{distance} & jednako ili $1/d$ ponderisanje \\
+\texttt{metric} & \texttt{euclidean}, \texttt{manhattan}, \texttt{cosine} & metrika udaljenosti \\
+Omjer RUS (nebalansirani) & 1:10, 1:2, 1:1 & poduzorkovanje većinske klase \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Izabrani hiperparametri k-NN modela, rezultat CV i prag}\label{tab:knn-hiperparametri}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Yccccrrr@{}}\toprule
+Skup & $k$ & Težine & Metrika & RUS & CV AP & CV ROC AUC & Prag \\ \midrule
+Balansirani & 21 & \texttt{distance} & \texttt{manhattan} & -- & 0,966 $\pm$ 0,003 & 0,963 & 0,570 \\
+Nebalansirani & 15 & \texttt{distance} & \texttt{manhattan} & 1:10 & 0,451 $\pm$ 0,105 & 0,940 & 0,520 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.28\textheight,keepaspectratio]{slike/knn_tuning.png}
+\caption{CV AP u zavisnosti od broja susjeda $k$ za tri metrike udaljenosti (uz izabrane težine i RUS omjer). Pojas označava jednu standardnu devijaciju za izabranu metriku.}\label{fig:knn-tuning}
+\end{figure}
+
+Na oba skupa pretraga bira \textbf{Manhattan ($L_1$) udaljenost} i
+\textbf{ponderisanje udaljenosti (\texttt{distance})}. U 26-dimenzionalnom
+prostoru s mješavinom standardizovanih numeričkih i binarnih one-hot kolona,
+$L_1$ norma je otpornija na pojedinačna velika odstupanja u jednoj koordinati
+od kvadratne $L_2$ norme. Veći broj susjeda ($k=21$ i $k=15$) uz težine $1/d$
+daje glađe procjene vjerovatnoće bez gubitka lokalnog uticaja najbližih
+primjera: CV AP raste na 0,966 (balansirani) i 0,451 (nebalansirani, uz CV ROC
+AUC 0,940). Pri \texttt{weights='distance'} trening AP iznosi 1,000 jer je
+udaljenost svake tačke od same sebe nula, pa generalizaciju pratimo isključivo
+kroz CV i test.
+\referencaKod{2.2-E Podešavanje hiperparametara}
+
+\subsubsection*{Konačna procjena na testnom skupu}
+\begin{table}[H]\centering\small
+\caption{Rezultati k-NN modela na testnom skupu}\label{tab:knn-test}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrrr@{}}\toprule
+Model & FP & FN & TP & Tačn. & Osjetlj. & Specif. & Precizn. & F1 & Kappa \\ \midrule
+\multicolumn{10}{@{}l}{\emph{Balansirani skup}} \\
+Osnovni, prag 0,5 & 205 & 133 & 1\,368 & 0,887 & 0,911 & 0,864 & 0,870 & 0,890 & 0,775 \\
+Podešeni, prag 0,5 & 192 & 79 & 1\,422 & 0,910 & 0,947 & 0,872 & 0,881 & 0,913 & 0,820 \\
+Podešeni, prag 0,570 & 145 & 113 & 1\,388 & 0,914 & 0,925 & 0,903 & 0,905 & 0,915 & 0,828 \\ \midrule
+\multicolumn{10}{@{}l}{\emph{Nebalansirani skup}} \\
+Osnovni, prag 0,5 & 0 & 17 & 0 & 0,994 & 0,000 & 1,000 & 0,000 & 0,000 & 0,000 \\
+Podešeni, prag 0,5 & 4 & 13 & 4 & 0,994 & 0,235 & 0,999 & 0,500 & 0,320 & 0,318 \\
+Podešeni, prag 0,520 & 4 & 13 & 4 & 0,994 & 0,235 & 0,999 & 0,500 & 0,320 & 0,318 \\
+\bottomrule\end{tabular*}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.85\linewidth,height=.26\textheight,keepaspectratio]{slike/knn_konfuzijske_matrice.png}
+\caption{Konfuzijske matrice podešenih k-NN modela na testnom skupu uz izabrani prag.}\label{fig:knn-konfuzijske}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.27\textheight,keepaspectratio]{slike/knn_roc_pr.png}
+\caption{ROC i precision--recall krive podešenih k-NN modela na testnom skupu.}\label{fig:knn-roc-pr}
+\end{figure}
+
+Na balansiranom skupu podešavanje podiže kappa statistiku sa 0,775 na 0,828,
+F1 sa 0,890 na 0,915, ROC AUC sa 0,943 na 0,972 i AP sa 0,926 na 0,973. Prag
+0,570 smanjuje broj lažnih uzbuna sa 192 na 145 uz visoku osjetljivost (0,925).
+Na nebalansiranom skupu osnovni model ne otkriva nijednu od 17 testnih prevara,
+dok podešeni model uz prag 0,520 otkriva 4 prevare uz samo 4 lažne uzbune
+(preciznost 0,500, F1 0,320, kappa 0,318), a testni ROC AUC raste sa 0,761 na
+0,851 i AP sa 0,340 na 0,383. Budući da svaka od 17 testnih prevara nosi oko
+5,9 procentnih poena osjetljivosti, testne metrike tumačimo zajedno s unakrsnom
+validacijom.
+\referencaKod{2.2-F Konačna procjena na testnom skupu}
+
+\subsubsection*{Analiza susjedstva, vremena predikcije i važnosti ulaza}
+Kako je k-NN deterministički algoritam bez iterativnog učenja, ispitujemo tri
+njegove ključne osobine na validacijskom skupu (3\,000 redova): trajanje
+\texttt{fit} i \texttt{predict\_proba} koraka, raspodjelu Manhattan udaljenosti
+do $k$ najbližih susjeda te permutacijsku važnost izvornih ulaza (10 ponavljanja,
+pad AP).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.25\textheight,keepaspectratio]{slike/knn_udaljenosti.png}
+\caption{Raspodjela prosječne Manhattan udaljenosti do $k$ najbližih susjeda na validacijskom dijelu; isprekidane linije označavaju medijane.}\label{fig:knn-udaljenosti}
+\end{figure}
+
+Faza \texttt{fit} traje tek oko 11\,ms na oba skupa, dok na balansiranom skupu
+(9\,006 zapamćenih trening redova) \texttt{predict\_proba} za 3\,003 transakcije
+traje oko 55\,ms --- gotovo pet puta duže od učenja, što odražava prirodu
+lijenog učenja. Na nebalansiranom skupu RUS 1:10 smanjuje broj zapamćenih
+redova na 583, pa predikcija traje samo oko 8\,ms. Medijan udaljenosti do $k$
+susjeda na balansiranom skupu niži je za prevare (4,34 naspram 5,32 za legitimne)
+jer prevare tvore kompaktnije lokalne grupe, dok je na nebalansiranom skupu veći
+za prevare (8,10 naspram 7,40) zbog malog broja prevara u treningu (53).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth,height=.3\textheight,keepaspectratio]{slike/knn_vaznost.png}
+\caption{Permutacijska važnost ulaza za k-NN na validacijskom dijelu: pad AP nakon permutacije (srednja vrijednost i std.\ dev.\ deset ponavljanja).}\label{fig:knn-vaznost}
+\end{figure}
+
+Na oba skupa susjedstvo najviše oblikuju \textbf{iznos} (\texttt{amt\_log1p},
+pad AP 0,160 na balansiranom i 0,486 na nebalansiranom skupu), \textbf{sat
+kupovine} (\texttt{hour\_cos}, 0,040 i 0,237) i \textbf{vrsta kupovine}
+(\texttt{category}, 0,029 i 0,159), što se poklapa s nalazima iz
+odjeljka~\ref{sec:analiza} i rezultatima neuronske mreže.
+\referencaKod{2.2-G Analiza susjedstva, vremena predikcije i važnosti ulaza}
+
+\subsubsection*{Poređenje balansiranog i nebalansiranog skupa}
+\begin{table}[H]\centering\small
+\caption{Podešeni k-NN model uz izabrani prag: unakrsna validacija i test}\label{tab:knn-sazetak}
+\begin{tabularx}{\linewidth}{@{}Ycccc@{}}\toprule
+& \multicolumn{2}{c}{CV, razvojni dio} & \multicolumn{2}{c}{Test} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Metrika & Balansirani & Nebalansirani & Balansirani & Nebalansirani \\ \midrule
+Tačnost & 0,909 $\pm$ 0,003 & 0,994 $\pm$ 0,001 & 0,914 & 0,994 \\
+Osjetljivost & 0,918 $\pm$ 0,007 & 0,314 $\pm$ 0,081 & 0,925 & 0,235 \\
+Specifičnost & 0,900 $\pm$ 0,004 & 0,998 $\pm$ 0,000 & 0,903 & 0,999 \\
+Preciznost & 0,902 $\pm$ 0,004 & 0,487 $\pm$ 0,079 & 0,905 & 0,500 \\
+F1 & 0,910 $\pm$ 0,003 & 0,380 $\pm$ 0,077 & 0,915 & 0,320 \\
+Kappa & 0,818 $\pm$ 0,006 & 0,377 $\pm$ 0,077 & 0,828 & 0,318 \\
+ROC AUC & 0,967 $\pm$ 0,002 & 0,931 $\pm$ 0,038 & 0,972 & 0,851 \\
+AP & 0,969 $\pm$ 0,002 & 0,429 $\pm$ 0,073 & 0,973 & 0,383 \\
+\bottomrule\end{tabularx}\end{table}
+
+Na balansiranom skupu podešeni k-NN postiže dosljedne rezultate na unakrsnoj
+validaciji i testu (F1 0,910--0,915, kappa 0,818--0,828, ROC AUC 0,967--0,972).
+Na nebalansiranom skupu u unakrsnoj validaciji ostvaruje F1 0,380 i AP 0,429
+(osjetljivost 0,314, preciznost 0,487), a na testu otkriva 4 od 17 prevara uz 4
+lažne uzbune (F1 0,320, preciznost 0,500, ROC AUC 0,851, AP 0,383). Na istoj
+podjeli nebalansiranog testa k-NN nadmašuje logističku regresiju po F1-mjeri
+(0,320 prema 0,230) i preciznosti (0,500 prema 0,159), izjednačen je sa SVM-om
+po ROC AUC (0,851) uz veći testni AP (0,383 prema SVM-ovih 0,271 i MLP-ovih
+0,296), ali ima nižu testnu osjetljivost (0,235 prema 0,353 kod SVM-a i MLP-a).
+Najveći doprinos dala je priprema prilagođena udaljenostima (standardizacija i
+smanjenje dimenzionalnosti na 26 kolona) zajedno s blagim poduzorkovanjem
+(RUS 1:10) i Manhattan metrikom.
+\referencaKod{2.2-H Sažetak poređenja}
